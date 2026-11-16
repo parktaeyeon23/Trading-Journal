@@ -44,17 +44,45 @@ function toCellValue_(v) {
   return v
 }
 
-/** Applies a planUpsert() result to the sheet in as few range writes as possible. */
+/**
+ * Applies a planUpsert() result to the sheet in as few range writes as possible:
+ * neighbouring updated rows go out as one block, and when updates are scattered
+ * widely (a restore) the whole span is rewritten at once from the in-memory copy.
+ */
 function applyPlan_(table, plan) {
   var width = table.headers.length
-  plan.updates.forEach(function (row) {
-    var i = table.index[row.id]
-    var next = table.raw[i].slice()
-    table.headers.forEach(function (h, c) {
-      if (Object.prototype.hasOwnProperty.call(row, h)) next[c] = toCellValue_(row[h])
+  if (plan.updates.length) {
+    var byRow = {}
+    plan.updates.forEach(function (row) {
+      var i = table.index[row.id]
+      var next = (byRow[i] || table.raw[i]).slice()
+      table.headers.forEach(function (h, c) {
+        if (Object.prototype.hasOwnProperty.call(row, h)) next[c] = toCellValue_(row[h])
+      })
+      byRow[i] = next
     })
-    table.sheet.getRange(i + 2, 1, 1, width).setValues([next])
-  })
+    var idx = Object.keys(byRow)
+      .map(Number)
+      .sort(function (a, b) {
+        return a - b
+      })
+    var runs = []
+    idx.forEach(function (i) {
+      var last = runs[runs.length - 1]
+      if (last && i === last.end + 1) last.end = i
+      else runs.push({ start: i, end: i })
+    })
+    if (runs.length > MAX_UPDATE_RUNS) runs = [{ start: idx[0], end: idx[idx.length - 1] }]
+    runs.forEach(function (run) {
+      var block = []
+      for (var i = run.start; i <= run.end; i++) {
+        var r = byRow[i] || table.raw[i]
+        table.raw[i] = r
+        block.push(r)
+      }
+      table.sheet.getRange(run.start + 2, 1, block.length, width).setValues(block)
+    })
+  }
   if (plan.inserts.length) {
     var block = plan.inserts.map(function (row) {
       return table.headers.map(function (h) {
@@ -64,4 +92,29 @@ function applyPlan_(table, plan) {
     var start = table.raw.length + 2
     table.sheet.getRange(start, 1, block.length, width).setValues(block)
   }
+  if (plan.updates.length || plan.inserts.length) markChanged_(table.entity)
+}
+
+/** Separate range writes allowed before an update falls back to one span write. */
+var MAX_UPDATE_RUNS = 20
+
+// ---------- change stamps ----------
+// Script property "changed:<Entity>" = when that sheet was last written. pullAll
+// skips sheets not written since the client's checkpoint instead of reading them.
+// Writes and pulls both run under the script lock, so a stamp is never behind a row.
+
+var CHANGED_PREFIX_ = 'changed:'
+
+function markChanged_(entity) {
+  PropertiesService.getScriptProperties().setProperty(CHANGED_PREFIX_ + entity, nowIso_())
+}
+
+/** @return {Object<string, string>} entity -> last write time, for sheets that have a stamp. */
+function changeStamps_() {
+  var all = PropertiesService.getScriptProperties().getProperties()
+  var out = {}
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf(CHANGED_PREFIX_) === 0) out[k.slice(CHANGED_PREFIX_.length)] = all[k]
+  })
+  return out
 }

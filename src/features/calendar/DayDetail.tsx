@@ -35,9 +35,9 @@ export function DayDetail({ date, bucket, events, byId, unit, ctx }: DayDetailPr
   const configured = useData((s) => !!s.config)
   const data = useRepoQuery(
     async (r) => {
-      const [bars, notes] = await Promise.all([r.list('MarketCache'), r.list('DailyNotes')])
-      const moves = INDICES.map((ix) => ({ ...ix, move: dayChange(bars.filter((b) => b.symbol === `IDX:${ix.key}`), date) }))
-      return { moves, note: notes.find((n) => n.date === date) ?? null }
+      const [series, notes] = await Promise.all([Promise.all(INDICES.map((ix) => r.listSymbol(`IDX:${ix.key}`))), r.listByIndex('DailyNotes', 'date', date)])
+      const moves = INDICES.map((ix, i) => ({ ...ix, move: dayChange(series[i], date) }))
+      return { moves, note: notes[0] ?? null }
     },
     [date],
   )

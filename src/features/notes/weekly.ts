@@ -2,7 +2,8 @@ import { buildAnaTrade, disciplineScore, type AnaTrade } from '../../core/analys
 import { addDays, tradeEvents, weeklyStats, type CalEvent, type UnitContext, type WeeklyStats } from '../../core/calendar'
 import type { LocalRepo } from '../../data/repo'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
-import { loadAllTrades, type TradeBundle } from '../../data/trades'
+import { cachedRead } from '../../data/readCache'
+import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import type { Tag } from '../../data/types'
 import { FX_SYMBOL } from '../calendar/useCalendarData'
 
@@ -24,16 +25,20 @@ export interface WeekBase {
 }
 
 /** Everything the weekly numbers need, read once (exit-day basis, all markets, calendar filters ignored). */
-export async function loadWeekBase(repo: LocalRepo): Promise<WeekBase> {
+export function loadWeekBase(repo: LocalRepo): Promise<WeekBase> {
+  return cachedRead(repo, 'weekBase', [...TRADE_ENTITIES, 'MarketCache', 'Tags', 'Settings'], readWeekBase)
+}
+
+async function readWeekBase(repo: LocalRepo): Promise<WeekBase> {
   const [trades, bars, tags, accountKR, accountUS] = await Promise.all([
     loadAllTrades(repo),
-    repo.list('MarketCache'),
+    repo.listSymbol(FX_SYMBOL),
     repo.list('Tags'),
     readSetting<number | null>(repo, SETTING_KEYS.accountSize('KR'), null),
     readSetting<number | null>(repo, SETTING_KEYS.accountSize('US'), null),
   ])
   const usdkrw: Record<string, number> = {}
-  for (const b of bars) if (b.symbol === FX_SYMBOL && typeof b.close === 'number') usdkrw[b.date] = b.close
+  for (const b of bars) if (typeof b.close === 'number') usdkrw[b.date] = b.close
   const events = trades.flatMap((t) =>
     tradeEvents({ id: t.position.id, market: t.position.market, direction: t.position.direction, fills: t.fills, oneR: t.summary.oneR }, 'exit'),
   )

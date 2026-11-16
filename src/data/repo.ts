@@ -22,7 +22,9 @@ export interface ListOptions {
   includeDeleted?: boolean
 }
 
-type Listener = (entity: EntityName | null) => void
+/** local: a write made on this device (needs pushing). server: rows applied from a pull. */
+export type ChangeOrigin = 'local' | 'server'
+type Listener = (entity: EntityName | null, origin: ChangeOrigin) => void
 
 export function newId(): string {
   return crypto.randomUUID()
@@ -44,6 +46,8 @@ export class LocalRepo {
   readonly db: AppDb
   private now: () => Date
   private listeners = new Set<Listener>()
+  /** Bumped on every change to an entity (all of them for imports), for read caches. */
+  private changes = new Map<EntityName, number>()
 
   constructor(db: AppDb, now: () => Date = () => new Date()) {
     this.db = db
@@ -55,8 +59,14 @@ export class LocalRepo {
     return () => this.listeners.delete(fn)
   }
 
-  private emit(entity: EntityName | null) {
-    this.listeners.forEach((fn) => fn(entity))
+  private emit(entity: EntityName | null, origin: ChangeOrigin = 'local') {
+    for (const e of entity ? [entity] : ENTITY_ORDER) this.changes.set(e, (this.changes.get(e) ?? 0) + 1)
+    this.listeners.forEach((fn) => fn(entity, origin))
+  }
+
+  /** A key that changes whenever any of these entities changes — for caching reads. */
+  changeKey(entities: readonly EntityName[]): string {
+    return entities.map((e) => this.changes.get(e) ?? 0).join('.')
   }
 
   // ---------- reads ----------
@@ -68,6 +78,18 @@ export class LocalRepo {
   async list<E extends EntityName>(entity: E, opts: ListOptions = {}): Promise<EntityMap[E][]> {
     const rows = (await this.db.getAll(entity)) as EntityMap[E][]
     return opts.includeDeleted ? rows : rows.filter((r) => !r.deleted)
+  }
+
+  /** MarketCache rows of one symbol (e.g. "IDX:USDKRW", "KR:042700"), oldest first, via the symbol/date index. */
+  async listSymbol(symbol: string): Promise<EntityMap['MarketCache'][]> {
+    const range = IDBKeyRange.bound([symbol, ''], [symbol, '\uffff'])
+    const rows = (await this.db.getAllFromIndex('MarketCache', 'symbol_date', range)) as EntityMap['MarketCache'][]
+    return rows.filter((r) => !r.deleted)
+  }
+
+  async listByIndex<E extends EntityName>(entity: E, index: string, value: IDBValidKey): Promise<EntityMap[E][]> {
+    const rows = (await this.db.getAllFromIndex(entity, index, value)) as EntityMap[E][]
+    return rows.filter((r) => !r.deleted)
   }
 
   async listByPosition<E extends EntityName>(entity: E, positionId: string, opts: ListOptions = {}): Promise<EntityMap[E][]> {
@@ -194,12 +216,16 @@ export class LocalRepo {
       }
     }
     await tx.done
-    if (applied) this.emit(entity)
+    if (applied) this.emit(entity, 'server')
     return applied
   }
 
   async addConflict(rec: ConflictRecord): Promise<void> {
     await this.db.add(CONFLICTS, rec)
+  }
+
+  async conflictCount(): Promise<number> {
+    return this.db.count(CONFLICTS)
   }
 
   async listConflicts(): Promise<ConflictRecord[]> {

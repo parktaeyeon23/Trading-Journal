@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { dailyBuckets, tradeEvents, type CalEvent, type DayBucket, type UnitContext } from '../../core/calendar'
 import type { LocalRepo } from '../../data/repo'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
-import { loadAllTrades, type TradeBundle } from '../../data/trades'
+import { cachedRead } from '../../data/readCache'
+import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import type { Tag } from '../../data/types'
 import { useFilters } from '../../ui/filterStore'
 import { useRepoQuery } from '../../ui/useRepoQuery'
@@ -17,17 +18,22 @@ export interface CalendarBase {
   tags: Tag[]
 }
 
-async function loadBase(repo: LocalRepo): Promise<CalendarBase> {
+/** Shared until trades, market data, notes, tags or settings change. */
+export function loadCalendarBase(repo: LocalRepo): Promise<CalendarBase> {
+  return cachedRead(repo, 'calendarBase', [...TRADE_ENTITIES, 'MarketCache', 'DailyNotes', 'Tags', 'Settings'], readBase)
+}
+
+async function readBase(repo: LocalRepo): Promise<CalendarBase> {
   const [trades, bars, notes, tags, accountKR, accountUS] = await Promise.all([
     loadAllTrades(repo),
-    repo.list('MarketCache'),
+    repo.listSymbol(FX_SYMBOL),
     repo.list('DailyNotes'),
     repo.list('Tags'),
     readSetting<number | null>(repo, SETTING_KEYS.accountSize('KR'), null),
     readSetting<number | null>(repo, SETTING_KEYS.accountSize('US'), null),
   ])
   const usdkrw: Record<string, number> = {}
-  for (const b of bars) if (b.symbol === FX_SYMBOL && typeof b.close === 'number') usdkrw[b.date] = b.close
+  for (const b of bars) if (typeof b.close === 'number') usdkrw[b.date] = b.close
   return {
     trades,
     ctx: { usdkrw, accountKR, accountUS },
@@ -49,7 +55,7 @@ export interface CalendarModel extends CalendarBase {
  * changes — moving between months reuses it, which keeps paging instant.
  */
 export function useCalendarModel(): CalendarModel | undefined {
-  const base = useRepoQuery(loadBase, [])
+  const base = useRepoQuery(loadCalendarBase, [])
   const { market, setup, tagIds, grade, result, basis, unit } = useFilters()
 
   const shown = useMemo(

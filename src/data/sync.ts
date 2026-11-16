@@ -30,6 +30,8 @@ export interface SyncEngineOptions {
   /** Background sync interval while the app is open. */
   intervalMs?: number
   isOnline?: () => boolean
+  /** Background syncs only run while the app is on screen. */
+  isVisible?: () => boolean
   now?: () => Date
 }
 
@@ -47,6 +49,8 @@ export class SyncEngine {
   private adapter: BackendAdapter | null = null
   private opts: Required<SyncEngineOptions>
   private running: Promise<SyncReport | null> | null = null
+  /** A sync was asked for while one was running: run once more after it. */
+  private again = false
   private failures = 0
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -68,6 +72,7 @@ export class SyncEngine {
       debounceMs: opts.debounceMs ?? 1500,
       intervalMs: opts.intervalMs ?? 5 * 60 * 1000,
       isOnline: opts.isOnline ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine)),
+      isVisible: opts.isVisible ?? (() => (typeof document === 'undefined' ? true : document.visibilityState !== 'hidden')),
       now: opts.now ?? (() => new Date()),
     }
   }
@@ -83,22 +88,31 @@ export class SyncEngine {
   /** Wires automatic syncing: after local writes, when coming back online, and on an interval. */
   start() {
     this.cleanup.push(
-      this.repo.onChange(() => {
+      this.repo.onChange((_entity, origin) => {
         void this.refreshStatus({})
-        this.scheduleSoon()
+        // Rows that just came from the server need no push; syncing again would only re-pull.
+        if (origin === 'local') this.scheduleSoon()
       }),
     )
     if (typeof window !== 'undefined') {
       const online = () => void this.syncNow()
       const offline = () => void this.refreshStatus({ state: 'offline' })
+      // Back on screen (phone unlocked, tab switched back): catch up right away.
+      const visible = () => {
+        if (document.visibilityState === 'visible') void this.syncNow()
+      }
       window.addEventListener('online', online)
       window.addEventListener('offline', offline)
+      document.addEventListener('visibilitychange', visible)
       this.cleanup.push(() => {
         window.removeEventListener('online', online)
         window.removeEventListener('offline', offline)
+        document.removeEventListener('visibilitychange', visible)
       })
     }
-    this.intervalTimer = setInterval(() => void this.syncNow(), this.opts.intervalMs)
+    this.intervalTimer = setInterval(() => {
+      if (this.opts.isVisible()) void this.syncNow()
+    }, this.opts.intervalMs)
     void this.refreshStatus({})
     void this.syncNow()
   }
@@ -116,13 +130,21 @@ export class SyncEngine {
     if (this.running) return this.running
     this.running = this.run().finally(() => {
       this.running = null
+      if (this.again) {
+        this.again = false
+        void this.syncNow()
+      }
     })
     return this.running
   }
 
   private scheduleSoon() {
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
-    this.debounceTimer = setTimeout(() => void this.syncNow(), this.opts.debounceMs)
+    this.debounceTimer = setTimeout(() => {
+      // A sync already running may have read the outbox before this write: go again after it.
+      if (this.running) this.again = true
+      void this.syncNow()
+    }, this.opts.debounceMs)
   }
 
   private clearRetry() {
@@ -212,7 +234,7 @@ export class SyncEngine {
   private async refreshStatus(patch: Partial<SyncStatus>) {
     const [pending, conflicts, lastSyncAt] = await Promise.all([
       this.repo.pendingCount(),
-      this.repo.listConflicts().then((c) => c.length),
+      this.repo.conflictCount(),
       this.repo.getMeta<string>(META_LAST_SYNC_AT),
     ])
     this.status = { ...this.status, lastSyncAt: lastSyncAt ?? this.status.lastSyncAt, ...patch, pending, conflicts }

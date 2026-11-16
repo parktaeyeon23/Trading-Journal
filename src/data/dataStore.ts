@@ -16,8 +16,10 @@ interface DataState {
   uploads: UploadQueue | null
   config: GasConfig | null
   status: SyncStatus
-  /** Bumped on every local or pulled change, so screens can re-read. */
+  /** Bumped on every local data change (writes, sync pulls), so screens can re-read. */
   version: number
+  /** Bumped when the chart upload queue changes (kept apart so upload progress doesn't re-read every screen). */
+  uploadsVersion: number
   init: () => Promise<void>
   saveConfig: (cfg: GasConfig | null) => Promise<void>
   /** Live quote through the backend. Throws BackendError('not_setup') when no backend is set. */
@@ -41,6 +43,7 @@ export const useData = create<DataState>((set, get) => ({
   config: null,
   status: { state: 'unconfigured', pending: 0, lastSyncAt: null, lastError: null, lastErrorCode: null, conflicts: 0 },
   version: 0,
+  uploadsVersion: 0,
 
   init: () => {
     initPromise ??= (async () => {
@@ -52,7 +55,7 @@ export const useData = create<DataState>((set, get) => ({
       const config = (await repo.getMeta<GasConfig>(META_BACKEND)) ?? null
       engine.setAdapter(makeAdapter(config))
       const uploads = new UploadQueue(repo, () => makeAdapter(get().config))
-      uploads.onChange(() => set((s) => ({ version: s.version + 1 })))
+      uploads.onChange(() => set((s) => ({ uploadsVersion: s.uploadsVersion + 1 })))
       window.addEventListener('online', () => void uploads.run())
       // Images waiting from an earlier session go out as soon as possible.
       setInterval(() => void uploads.run(), 60_000)

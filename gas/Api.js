@@ -80,9 +80,21 @@ function pullAll_(since) {
   // Taken before reading so the client's next `since` never skips a concurrent write.
   var serverTime = nowIso_()
   var ss = getSpreadsheet_()
+  var stamps = changeStamps_()
   var data = {}
+  var skipped = []
   entityNames().forEach(function (entity) {
+    // Not written since the client's checkpoint: nothing new in it, don't read it.
+    if (sinceIso && stamps[entity] && stamps[entity] < sinceIso) {
+      data[entity] = []
+      skipped.push(entity)
+      return
+    }
     var rows = openTable_(ss, entity).rows
+    // First read of a sheet with no stamp yet (older deployment, never written):
+    // stamp it now so later pulls can skip it. Safe under the lock: no write is in flight.
+    // (A millisecond before serverTime: every write so far finished before it.)
+    if (!stamps[entity]) PropertiesService.getScriptProperties().setProperty(CHANGED_PREFIX_ + entity, new Date(Date.parse(serverTime) - 1).toISOString())
     data[entity] = sinceIso
       ? rows.filter(function (r) {
           // Rows written before synced_at existed fall back to updated_at.
@@ -91,7 +103,7 @@ function pullAll_(since) {
         })
       : rows
   })
-  return { ok: true, serverTime: serverTime, data: data }
+  return { ok: true, serverTime: serverTime, data: data, skipped: skipped }
 }
 
 function getSettings_() {

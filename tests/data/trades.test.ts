@@ -214,3 +214,38 @@ describe('editing fills and stop moves later', () => {
     expect(t.position.original_stop).toBe(69.8) // R stays on the original stop
   })
 })
+
+describe('shared reads', () => {
+  it('loadAllTrades hands back the same result until a trade entity changes', async () => {
+    const p = await createUnplannedTrade(repo, { ticker: '042700', market: 'KR', direction: 'long', fill: { side: 'buy', price: 100, qty: 10, ts: '2026-10-01T01:00:00.000Z' } })
+    const a = loadAllTrades(repo)
+    expect(loadAllTrades(repo)).toBe(a)
+    // Unrelated entities (settings, market data) don't invalidate it.
+    await repo.put('Settings', { key: 'x', value: '1' })
+    await repo.put('MarketCache', { id: 'IDX:USDKRW|2026-10-01', symbol: 'IDX:USDKRW', date: '2026-10-01', open: 1, high: 1, low: 1, close: 1 })
+    expect(loadAllTrades(repo)).toBe(a)
+    await addFill(repo, p.id, { side: 'sell', price: 110, qty: 10, ts: '2026-10-02T01:00:00.000Z' })
+    const b = loadAllTrades(repo)
+    expect(b).not.toBe(a)
+    expect((await b)[0].fills).toHaveLength(2)
+  })
+
+  it('rows pulled from the server also invalidate it', async () => {
+    const a = loadAllTrades(repo)
+    expect(await a).toHaveLength(0)
+    const t = '2026-10-01T00:00:00.000Z'
+    await repo.applyServerRows('Positions', [{ id: 'p1', created_at: t, updated_at: t, deleted: false, ticker: 'CRDO', market: 'US', direction: 'long', status: 'open' } as any])
+    expect(await loadAllTrades(repo)).toHaveLength(1)
+  })
+
+  it('listSymbol reads one symbol through the index, oldest first, without deleted rows', async () => {
+    const bar = (symbol: string, date: string) => ({ id: `${symbol}|${date}`, symbol, date, open: 1, high: 1, low: 1, close: 1 })
+    await repo.put('MarketCache', bar('KR:042700', '2026-10-02'))
+    await repo.put('MarketCache', bar('KR:042700', '2026-10-01'))
+    await repo.put('MarketCache', bar('KR:0427001', '2026-10-01'))
+    await repo.put('MarketCache', bar('IDX:USDKRW', '2026-10-01'))
+    await repo.remove('MarketCache', 'KR:042700|2026-10-02')
+    await repo.put('MarketCache', bar('KR:042700', '2026-10-03'))
+    expect((await repo.listSymbol('KR:042700')).map((b) => b.date)).toEqual(['2026-10-01', '2026-10-03'])
+  })
+})

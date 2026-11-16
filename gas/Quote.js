@@ -180,6 +180,14 @@ function round_(v) {
 
 /** Upserts bars into MarketCache with deterministic ids so repeated lookups never duplicate. */
 function cacheBars_(cacheSymbol, bars) {
+  // Under the script lock like every other sheet write: two writers appending at
+  // once would overwrite each other's rows, and pullAll must not see a half-written sheet.
+  return withLock_(function () {
+    cacheBarsLocked_(cacheSymbol, bars)
+  })
+}
+
+function cacheBarsLocked_(cacheSymbol, bars) {
   var ss = getSpreadsheet_()
   var table = openTable_(ss, 'MarketCache')
   var now = nowIso_()

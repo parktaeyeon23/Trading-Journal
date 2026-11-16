@@ -164,6 +164,59 @@ describe('sync with the Apps Script backend', () => {
     expect(serverRows('Positions')[0].status).toBe('done')
   })
 
+  it('does not sync again just because a pull brought rows in', async () => {
+    const a = await device()
+    const b = await device()
+    await a.repo.put('Tags', { family: 'setup', name: 'VCP 돌파' })
+    await a.engine.syncNow()
+    b.engine.start()
+    await b.engine.syncNow()
+    expect(await b.repo.list('Tags')).toHaveLength(1)
+    const before = b.calls.length
+    await new Promise((r) => setTimeout(r, 1700)) // longer than the 1.5s write debounce
+    expect(b.calls.length).toBe(before)
+  })
+
+  it('pushes a write made during a running sync right after it, without waiting for the interval', async () => {
+    const { repo, engine } = await device()
+    ;(engine as any).opts.debounceMs = 5
+    engine.start()
+    await engine.syncNow()
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const realPull = (engine as any).adapter.pullAll.bind((engine as any).adapter)
+    ;(engine as any).adapter.pullAll = async (since: any) => {
+      await gate
+      return realPull(since)
+    }
+    const running = engine.syncNow()
+    await tick()
+    await repo.put('Tags', { family: 'setup', name: 'EP' })
+    await new Promise((r) => setTimeout(r, 20)) // debounce fires while the sync is still waiting
+    ;(engine as any).adapter.pullAll = realPull
+    release()
+    await running
+    await new Promise((r) => setTimeout(r, 30))
+    expect(await repo.pendingCount()).toBe(0)
+    expect(serverRows('Tags').some((t) => t.name === 'EP')).toBe(true)
+  })
+
+  it('skips interval syncs while the app is hidden', async () => {
+    const { repo, engine, calls } = await device()
+    let visible = false
+    ;(engine as any).opts.isVisible = () => visible
+    ;(engine as any).opts.intervalMs = 10
+    await repo.put('Tags', { family: 'setup', name: 'VCP 돌파' })
+    engine.start()
+    await engine.syncNow()
+    const before = calls.length
+    await new Promise((r) => setTimeout(r, 60))
+    expect(calls.length).toBe(before)
+    visible = true
+    await new Promise((r) => setTimeout(r, 40))
+    expect(calls.length).toBeGreaterThan(before)
+  })
+
   it('joins concurrent syncNow() calls into one run', async () => {
     const { repo, engine, calls } = await device()
     await repo.put('Tags', { family: 'setup', name: 'VCP 돌파' })

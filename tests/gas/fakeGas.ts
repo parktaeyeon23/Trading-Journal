@@ -32,6 +32,7 @@ class FakeRange {
       throw new Error(`setValues size mismatch: range ${this.numRows}x${this.numCols}`)
     }
     values.forEach((line, r) => line.forEach((v, c) => this.sheet.set(this.row + r, this.col + c, v)))
+    this.sheet.rangeWrites++
     return this
   }
   setNumberFormat() {
@@ -43,6 +44,10 @@ export class FakeSheet {
   /** 1-based rows/cols in the API; stored 0-based. */
   data: Cell[][] = []
   writes = 0
+  /** setValues calls (one per range write). */
+  rangeWrites = 0
+  /** getDataRange calls (one per full sheet read). */
+  reads = 0
   constructor(private name: string) {}
   getName() {
     return this.name
@@ -78,6 +83,7 @@ export class FakeSheet {
     return new FakeRange(this, row, col, numRows, numCols)
   }
   getDataRange() {
+    this.reads++
     return new FakeRange(this, 1, 1, Math.max(this.getLastRow(), 1), Math.max(this.getLastColumn(), 1))
   }
   setFrozenRows() {
@@ -220,6 +226,7 @@ export function loadGas(): FakeGas {
         getProperty: (k: string) => props.get(k) ?? null,
         setProperty: (k: string, v: string) => props.set(k, v),
         deleteProperty: (k: string) => props.delete(k),
+        getProperties: () => Object.fromEntries(props),
       }),
     },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },

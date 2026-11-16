@@ -200,6 +200,81 @@ describe('upsert and pullAll', () => {
   })
 })
 
+describe('pull skips sheets with no new writes', () => {
+  const sheet = (name: string) => [...gas.spreadsheets.values()][0].getSheetByName(name)!
+  const wait = () => new Promise((r) => setTimeout(r, 5))
+
+  it('reads only sheets written since the checkpoint, and still returns their new rows', async () => {
+    api({ action: 'upsert', entity: 'Positions', rows: [position('p1')] })
+    await wait()
+    const first = api({ action: 'pullAll' })
+    await wait()
+    const readsBefore = sheet('Fills').reads
+    const second = api({ action: 'pullAll', since: first.serverTime })
+    expect(second.skipped).toContain('Positions')
+    expect(second.skipped).toContain('Fills')
+    expect(sheet('Fills').reads).toBe(readsBefore)
+    await wait()
+    api({ action: 'upsert', entity: 'Fills', rows: [fill('f1', 'p1')] })
+    const third = api({ action: 'pullAll', since: second.serverTime })
+    expect(third.skipped).not.toContain('Fills')
+    expect(third.data.Fills.map((f: any) => f.id)).toEqual(['f1'])
+    expect(third.data.Positions).toEqual([])
+  })
+
+  it('stamps a sheet the first time it is read, so an older deployment starts skipping', async () => {
+    for (const k of [...gas.props.keys()]) if (k.startsWith('changed:')) gas.props.delete(k)
+    const first = api({ action: 'pullAll' })
+    expect(gas.props.get('changed:Rules')! < first.serverTime).toBe(true)
+    await wait()
+    expect(api({ action: 'pullAll', since: first.serverTime }).skipped).toContain('Rules')
+  })
+
+  it('a full pull (no checkpoint) always reads everything', () => {
+    api({ action: 'upsert', entity: 'Positions', rows: [position('p1')] })
+    const res = api({ action: 'pullAll' })
+    expect(res.skipped).toEqual([])
+    expect(res.data.Positions).toHaveLength(1)
+  })
+
+  it('bar caching marks MarketCache as changed', async () => {
+    const first = api({ action: 'pullAll' })
+    await wait()
+    gas.call('cacheBars_', 'KR:042700', [{ date: '2026-10-01', open: 1, high: 2, low: 0.5, close: 1.5 }])
+    const res = api({ action: 'pullAll', since: first.serverTime })
+    expect(res.skipped).not.toContain('MarketCache')
+    expect(res.data.MarketCache).toHaveLength(1)
+  })
+})
+
+describe('row updates are written in blocks', () => {
+  const sheet = (name: string) => [...gas.spreadsheets.values()][0].getSheetByName(name)!
+  const later = '2026-10-02T00:00:00.000Z'
+
+  it('writes neighbouring updated rows with one range write and keeps every row right', () => {
+    const rows = Array.from({ length: 30 }, (_, i) => position('p' + i))
+    api({ action: 'upsert', entity: 'Positions', rows })
+    const before = sheet('Positions').rangeWrites
+    api({ action: 'upsert', entity: 'Positions', rows: rows.slice(5, 15).map((r) => ({ ...r, updated_at: later, status: 'done' })) })
+    expect(sheet('Positions').rangeWrites - before).toBe(1)
+    const pulled = api({ action: 'pullAll' }).data.Positions
+    expect(pulled).toHaveLength(30)
+    for (const p of pulled) expect(p.status).toBe(Number(p.id.slice(1)) >= 5 && Number(p.id.slice(1)) < 15 ? 'done' : 'open')
+  })
+
+  it('rewrites the span once when updates are scattered (a restore)', () => {
+    const rows = Array.from({ length: 100 }, (_, i) => position('p' + i))
+    api({ action: 'upsert', entity: 'Positions', rows })
+    const before = sheet('Positions').rangeWrites
+    const every3rd = rows.filter((_, i) => i % 3 === 0).map((r) => ({ ...r, updated_at: later, status: 'done' }))
+    api({ action: 'upsert', entity: 'Positions', rows: every3rd })
+    expect(sheet('Positions').rangeWrites - before).toBe(1)
+    const pulled = api({ action: 'pullAll' }).data.Positions
+    expect(pulled.filter((p: any) => p.status === 'done')).toHaveLength(every3rd.length)
+    expect(pulled.find((p: any) => p.id === 'p1')).toMatchObject({ status: 'open', created_at: T0 })
+  })
+})
+
 describe('softDelete and batch', () => {
   it('soft-deletes, bumps updated_at, and lists unknown ids', () => {
     api({ action: 'upsert', entity: 'Positions', rows: [position('p1')] })

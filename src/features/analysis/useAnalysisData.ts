@@ -3,7 +3,8 @@ import type { Bar } from '../../core/risk'
 import { cacheSymbolOf } from '../../data/barBackfill'
 import type { LocalRepo } from '../../data/repo'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
-import { loadAllTrades, type TradeBundle } from '../../data/trades'
+import { cachedRead } from '../../data/readCache'
+import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import type { Tag } from '../../data/types'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { FX_SYMBOL } from '../calendar/useCalendarData'
@@ -20,22 +21,24 @@ export interface AnalysisBase {
   usdkrw: Record<string, number>
 }
 
-async function loadBase(repo: LocalRepo): Promise<AnalysisBase> {
-  const [bundles, cache, tags, accountKR, accountUS] = await Promise.all([
+/** Shared until trades, market data, tags or settings change. */
+export function loadAnalysisBase(repo: LocalRepo): Promise<AnalysisBase> {
+  return cachedRead(repo, 'analysisBase', [...TRADE_ENTITIES, 'MarketCache', 'Tags', 'Settings'], readBase)
+}
+
+async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
+  const [bundles, fx, tags, accountKR, accountUS] = await Promise.all([
     loadAllTrades(repo),
-    repo.list('MarketCache'),
+    repo.listSymbol(FX_SYMBOL),
     repo.list('Tags'),
     readSetting<number | null>(repo, SETTING_KEYS.accountSize('KR'), null),
     readSetting<number | null>(repo, SETTING_KEYS.accountSize('US'), null),
   ])
   const usdkrw: Record<string, number> = {}
-  const bars = new Map<string, Bar[]>()
-  for (const b of cache) {
-    if (b.symbol === FX_SYMBOL && typeof b.close === 'number') usdkrw[b.date] = b.close
-    const list = bars.get(b.symbol) ?? []
-    list.push(b)
-    bars.set(b.symbol, list)
-  }
+  for (const b of fx) if (typeof b.close === 'number') usdkrw[b.date] = b.close
+  // Only the traded symbols' bars, each through the symbol index (not the whole cache with every index series).
+  const symbols = [...new Set(bundles.filter((t) => t.position.status === 'done' || t.position.status === 'review_pending').map(cacheSymbolOf))]
+  const bars = new Map<string, Bar[]>(await Promise.all(symbols.map(async (s) => [s, await repo.listSymbol(s)] as [string, Bar[]])))
   const trades: AnaTrade[] = []
   for (const t of bundles) {
     const a = buildAnaTrade({
@@ -64,5 +67,5 @@ async function loadBase(repo: LocalRepo): Promise<AnalysisBase> {
 
 /** Rebuilt only when local data changes; filters work on this in memory. */
 export function useAnalysisBase(): AnalysisBase | undefined {
-  return useRepoQuery(loadBase, [])
+  return useRepoQuery(loadAnalysisBase, [])
 }

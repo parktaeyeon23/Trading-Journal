@@ -34,6 +34,6 @@ export async function openRiskItems(repo: LocalRepo, accounts: Record<Market, nu
 
 /** Daily bars cached for a symbol (MarketCache symbol like "KR:042700"), oldest first. */
 export async function cachedBars(repo: LocalRepo, cacheSymbol: string): Promise<Bar[]> {
-  const rows = (await repo.list('MarketCache')).filter((r) => r.symbol === cacheSymbol)
-  return rows.sort((a, b) => (a.date < b.date ? -1 : 1)).map((r) => ({ date: r.date, open: r.open, high: r.high, low: r.low, close: r.close }))
+  const rows = await repo.listSymbol(cacheSymbol)
+  return rows.map((r) => ({ date: r.date, open: r.open, high: r.high, low: r.low, close: r.close }))
 }

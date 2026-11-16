@@ -20,7 +20,7 @@ const PHASES: { v: Phase; label: string }[] = [
 export function ReviewForm({ trade }: { trade: TradeBundle }) {
   const repo = useData((s) => s.repo)
   const uploads = useData((s) => s.uploads)
-  const pending = useRepoQuery(async () => (uploads ? uploads.list(trade.position.id) : []), [uploads, trade.position.id])
+  const pending = useRepoQuery(async () => (uploads ? uploads.list(trade.position.id) : []), [uploads, trade.position.id], { uploads: true })
   const data = useRepoQuery(
     async (r) => ({
       rules: rulesForSetup(await r.list('Rules'), trade.position.setup),

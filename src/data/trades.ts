@@ -5,6 +5,7 @@
 import { pyramidState } from '../core/pyramid'
 import { compareFills, entrySide, positionPnl } from '../core/pnl'
 import { deriveStatus, summarizeTrade, type TradeSummary } from '../core/trade'
+import { cachedRead } from './readCache'
 import type { LocalRepo, RowInput } from './repo'
 import type { ChartImage, Fill, Market, Plan, Position, PositionTag, Review, Rule, StopChange, Tag } from './types'
 
@@ -117,7 +118,19 @@ export async function loadTrade(repo: LocalRepo, positionId: string): Promise<Tr
 }
 
 /** Every trade, read with one scan per entity (not per position) so it stays quick with thousands of trades. */
-export async function loadAllTrades(repo: LocalRepo): Promise<TradeBundle[]> {
+/** Entities a TradeBundle is built from. */
+export const TRADE_ENTITIES = ['Positions', 'Plans', 'Fills', 'StopHistory', 'Reviews', 'PositionTags', 'ChartImages'] as const
+
+/**
+ * Every trade with its children. Shared: callers reading while nothing
+ * trade-related changed (the badge counts, the screen, the weekly numbers) get
+ * the same result instead of each reading the stores again. Treat it as read-only.
+ */
+export function loadAllTrades(repo: LocalRepo): Promise<TradeBundle[]> {
+  return cachedRead(repo, 'allTrades', TRADE_ENTITIES, readAllTrades)
+}
+
+async function readAllTrades(repo: LocalRepo): Promise<TradeBundle[]> {
   const [positions, plans, fills, stops, reviews, tags, charts] = await Promise.all([
     repo.list('Positions'),
     repo.list('Plans'),

@@ -28,21 +28,16 @@ export function holdWindow(t: TradeBundle): HoldWindow | null {
   return { cacheSymbol: cacheSymbolOf(t), from: tradeDate(first.ts, t.position.market), to: tradeDate(last.ts, t.position.market) }
 }
 
-/** Cached bar dates per cacheSymbol. */
-export async function cachedDates(repo: LocalRepo): Promise<Map<string, string[]>> {
-  const have = new Map<string, string[]>()
-  for (const b of await repo.list('MarketCache')) {
-    const list = have.get(b.symbol) ?? []
-    list.push(b.date)
-    have.set(b.symbol, list)
-  }
-  return have
+/** Cached bar dates per cacheSymbol (only the symbols asked for, through the symbol index). */
+export async function cachedDates(repo: LocalRepo, symbols: string[]): Promise<Map<string, string[]>> {
+  const unique = [...new Set(symbols)]
+  return new Map(await Promise.all(unique.map(async (s) => [s, (await repo.listSymbol(s)).map((b) => b.date)] as [string, string[]])))
 }
 
 export async function pendingWindows(repo: LocalRepo, trades: TradeBundle[], now = Date.now()): Promise<FetchWindow[]> {
   const holds = trades.map(holdWindow).filter((h): h is HoldWindow => !!h)
   const tried = (await repo.getMeta<Record<string, number>>(META_TRIED)) ?? {}
-  return windowsToFetch(holds, await cachedDates(repo)).filter((w) => !(now - (tried[keyOf(w)] ?? 0) < RETRY_AFTER_DAYS * 86400000))
+  return windowsToFetch(holds, await cachedDates(repo, holds.map((h) => h.cacheSymbol))).filter((w) => !(now - (tried[keyOf(w)] ?? 0) < RETRY_AFTER_DAYS * 86400000))
 }
 
 const keyOf = (w: FetchWindow) => `${w.cacheSymbol}|${w.from}|${w.to}`
