@@ -74,6 +74,8 @@ python3 scripts/make_icons.py     # 앱 아이콘 PNG 다시 만들기 (Playwrig
 
 작업 규칙은 `CLAUDE.md`, 변경 이력은 `CHANGELOG.md`.
 
+디자인: 색·모서리·그림자·상호작용은 [Astryx](https://github.com/meta/astryx)의 "matcha" 테마(Copyright (c) Meta Platforms, Inc., MIT License)를 바탕으로 했다. 손익 색(KR 관례)과 글꼴은 앱 것을 쓴다.
+
 ## 나중에 백엔드를 옮길 때 (예: Postgres·Supabase)
 
 앱은 `src/data/backend.ts`의 `BackendAdapter` 인터페이스에만 의존한다. 옮길 때 바꾸는 곳:

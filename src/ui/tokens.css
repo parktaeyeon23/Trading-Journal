@@ -1,25 +1,32 @@
-/* ALPHA JOURNAL design tokens — source of truth: "ALPHA JOURNAL 디자인 시안" canvas.
-   Green is brand/action only. P&L uses KR convention: profit red, loss blue. */
+/* ALPHA JOURNAL design tokens. Look: Astryx "matcha" theme (Meta, MIT) adapted — see tokens below.
+   Accent is dark olive (fills) and green text; P&L uses KR convention: profit red, loss blue. */
 :root {
-  --bg: #f4f6f5;
+  /* Palette: Astryx "matcha" theme (github.com/meta/astryx, MIT) — tea-green neutrals,
+     cream page, white cards, dark olive accent. Adapted: KR P&L red/blue and fonts kept. */
+  --bg: #f0f0e0;
   --surface: #ffffff;
-  --surface-muted: #f4f6f5;
-  --surface-sunken: #e9eeec;
-  --border: #e3e8e6;
-  --border-strong: #cfd8d4;
-  --divider: #f0f3f2;
+  --surface-muted: #f5f5ea;
+  --surface-sunken: #e8ebd6;
+  --border: #dce3ce;
+  --border-strong: #b7c29e;
+  --divider: #ebeedf;
 
-  --text: #14201b;
-  --text-secondary: #5b6b64;
-  --text-nav: #3f4d47;
+  --text: #3e481d;
+  --text-secondary: #5a6b2a;
+  --text-nav: #4a5624;
   /* 4.5:1 on surface and surface-muted (WCAG AA for small text). */
-  --text-faint: #62716b;
+  --text-faint: #626f3d;
 
-  --brand: #0b7d3e;
-  --brand-hover: #075a2c;
-  --brand-tint: #e8f5ec;
-  --brand-tint-border: #9fcdb0;
+  /* Accent fills (buttons, selected states) are dark olive; green text for links and active labels. */
+  --brand: #3e481d;
+  --brand-hover: #2c3413;
+  --brand-text: #356b00;
+  --brand-tint: #e6ebd3;
+  --brand-tint-border: #b7c29e;
   --on-brand: #ffffff;
+  /* Tea Gold: highlights only (today, focus accents). */
+  --gold: #f2c000;
+  --gold-text: #836700;
 
   --profit: #c8102e;
   --loss: #1d4ed8;
@@ -30,30 +37,52 @@
   --loss-strong: #163a9e;
   --on-pnl: #ffffff;
 
-  --warn-bg: #fff7e6;
-  --warn-border: #f2d9a6;
-  --warn-text: #7a4f00;
+  --warn-bg: #fcf2cc;
+  --warn-border: #f2d77a;
+  --warn-text: #836700;
   --alert-bg: #fdecec;
   --alert-text: #b42318;
+  --success-bg: #eaf2dc;
+  --success-text: #356b00;
 
-  /* Indicator lines on automatic charts (never brand green or P&L red/blue). */
+  /* Indicator lines on automatic charts (never brand or P&L red/blue). */
   --ma-10: #d97706;
   --ma-21: #7c3aed;
-  --ma-200: #475569;
+  --ma-200: #5a6440;
   --vwap: #0e7490;
 
   /* Fullscreen chart viewer: always dark so charts read the same in any theme. */
-  --viewer-bg: #0b0f0d;
-  --viewer-text: #f2f5f4;
+  --viewer-bg: #12140e;
+  --viewer-text: #f0f0e0;
   --viewer-control: rgba(255, 255, 255, 0.14);
 
   --font-sans: 'IBM Plex Sans KR', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
-  --shadow-lg: 0 8px 24px rgba(20, 32, 27, 0.16);
+  /* Astryx state layers: hover / pressed tint drawn over any fill. */
+  --overlay-hover: rgba(62, 72, 29, 0.05);
+  --overlay-pressed: rgba(62, 72, 29, 0.1);
+  --fill-neutral: rgba(62, 72, 29, 0.06);
+  --backdrop: rgba(62, 72, 29, 0.42);
+
+  /* Astryx elevation: two soft olive-tinted layers. */
+  --shadow-low: 0 2px 4px rgba(62, 72, 29, 0.05), 0 4px 8px rgba(62, 72, 29, 0.1);
+  --shadow-med: 0 2px 4px rgba(62, 72, 29, 0.05), 0 4px 12px rgba(62, 72, 29, 0.1);
+  --shadow-high: 0 4px 6px rgba(62, 72, 29, 0.1), 0 12px 24px rgba(62, 72, 29, 0.15);
+  --shadow-lg: var(--shadow-high);
+  --ring: 0 0 0 3px rgba(62, 72, 29, 0.16);
+
+  /* Astryx radius ladder: inner 6 · element 12 · container 18 · sheet 28 · full. */
   --radius-sm: 6px;
-  --radius: 8px;
-  --radius-lg: 12px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 28px;
+  --radius-full: 999px;
+
+  --dur-fast: 125ms;
+  --dur-med: 300ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
   --sidebar-w: 232px;
   --tabbar-h: 64px;
   --touch: 44px;
@@ -82,4 +111,11 @@
   --profit-strong: #ffb3bb;
   --loss-strong: #c2d4ff;
   --on-pnl: #0f1513;
+  --brand-text: #a8bf6a;
+  --gold-text: #e0b318;
+  --success-bg: #1e2a12;
+  --success-text: #a8bf6a;
+  --overlay-hover: rgba(255, 255, 255, 0.05);
+  --overlay-pressed: rgba(255, 255, 255, 0.1);
+  --fill-neutral: rgba(255, 255, 255, 0.07);
 }
