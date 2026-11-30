@@ -45,6 +45,12 @@
   --success-bg: #eaf2dc;
   --success-text: #356b00;
 
+  /* 마켓 컨디션 매매 허가 등급 (손익 빨강·파랑과 겹치지 않게). */
+  --grade-attack: var(--brand-text);
+  --grade-select: var(--vwap);
+  --grade-defend: var(--gold-text);
+  --grade-wait: var(--text-faint);
+
   /* Indicator lines on automatic charts (never brand or P&L red/blue). */
   --ma-10: #d97706;
   --ma-21: #7c3aed;

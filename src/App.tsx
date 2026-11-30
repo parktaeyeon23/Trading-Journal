@@ -19,12 +19,14 @@ import { useRoute } from './ui/useRoute'
 // load on first visit (and are prefetched when the browser is idle). The service
 // worker precaches every chunk, so this still works offline.
 const loaders = {
+  market: () => import('./features/market/MarketScreen').then((m) => ({ default: m.MarketScreen })),
   trades: () => import('./features/trades/TradesScreen').then((m) => ({ default: m.TradesScreen })),
   calculator: () => import('./features/calculator/CalculatorScreen').then((m) => ({ default: m.CalculatorScreen })),
   analysis: () => import('./features/analysis/AnalysisScreen').then((m) => ({ default: m.AnalysisScreen })),
   notes: () => import('./features/notes/NotesScreen').then((m) => ({ default: m.NotesScreen })),
   settings: () => import('./features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })),
 }
+const MarketScreen = lazy(loaders.market)
 const TradesScreen = lazy(loaders.trades)
 const CalculatorScreen = lazy(loaders.calculator)
 const AnalysisScreen = lazy(loaders.analysis)
@@ -33,6 +35,7 @@ const SettingsScreen = lazy(loaders.settings)
 
 const SCREENS: Record<RouteId, ComponentType> = {
   calendar: CalendarScreen,
+  market: MarketScreen,
   trades: TradesScreen,
   calculator: CalculatorScreen,
   analysis: AnalysisScreen,

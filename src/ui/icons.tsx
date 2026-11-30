@@ -50,6 +50,15 @@ export const SettingsIcon = (p: IconProps) => (
   </svg>
 )
 
+/** 마켓 컨디션: 바늘 게이지 */
+export const MarketIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3.5 17a8.5 8.5 0 1 1 17 0" />
+    <path d="M12 17l4-5" />
+    <circle cx="12" cy="17" r="1" />
+  </svg>
+)
+
 export const NotesIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M6 3h9l4 4v14H6z" />

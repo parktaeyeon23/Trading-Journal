@@ -667,7 +667,7 @@ a.btn-primary:hover {
     border-top: 1px solid var(--border);
     box-shadow: 0 -4px 16px rgba(62, 72, 29, 0.06);
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     z-index: 10;
   }
   .tab-item {
@@ -688,7 +688,7 @@ a.btn-primary:hover {
   /* Active tab: the icon sits in a tinted pill (Astryx navigation bar). */
   .tab-item svg {
     box-sizing: content-box;
-    padding: 3px 16px;
+    padding: 3px 14px;
     border-radius: var(--radius-full);
     transition: background-color var(--dur-fast) var(--ease);
   }
@@ -2551,5 +2551,418 @@ p.week-memo.faint {
   .card {
     padding: 16px;
     border-radius: 22px;
+  }
+}
+
+/* ---------- 마켓 컨디션 (#/market) ---------- */
+.mcd .mcd-h {
+  margin-bottom: 10px;
+}
+/* 보기 전환은 내용 폭만큼 (stack 안에서 늘어나지 않게). */
+.mcd .seg {
+  align-self: flex-start;
+}
+.mcd-status {
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+}
+/* 매매 허가 등급: 페이지의 주인공. 등급 색은 --gc(=--grade-*)로 받는다. */
+.mcd-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mcd-grade {
+  font-size: clamp(64px, 20vw, 104px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  margin: 6px 0 12px;
+  color: var(--gc);
+}
+.mcd-gate,
+.mcd-gate-labels {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.mcd-gate span {
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+}
+.mcd-gate span.on {
+  background: var(--gc);
+}
+.mcd-gate-labels {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-bottom: 12px;
+}
+.mcd-gate-labels .cur {
+  color: var(--gc);
+  font-weight: 700;
+}
+.mcd-allow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mcd-allow div {
+  background: var(--surface-muted);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+.mcd-allow b {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+}
+.mcd-allow .faint {
+  font-size: 14px;
+  font-weight: 500;
+}
+.mcd-allow small {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.mcd-halt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0;
+  font-size: 15px;
+}
+.mcd-halt span {
+  font-size: 13px;
+  color: var(--text);
+}
+.mcd-quick .btn {
+  flex: 1;
+}
+
+.mcd-list {
+  padding: 0;
+  overflow: hidden;
+}
+.mcd-mkt + .mcd-mkt {
+  border-top: 1px solid var(--divider);
+}
+.mcd-mkt-head {
+  all: unset;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: var(--touch);
+  padding: 14px 22px;
+  cursor: pointer;
+}
+.mcd-mkt-head:hover {
+  background: var(--overlay-hover);
+}
+.mcd-mkt-head:focus-visible {
+  box-shadow: inset var(--ring);
+}
+.mcd-mkt-name {
+  font-weight: 700;
+}
+.mcd-mkt-name small {
+  font-weight: 400;
+  margin-left: 6px;
+}
+.mcd-mkt-hl {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.chip.mcd-chip {
+  align-self: start;
+  justify-self: end;
+  font-size: 13px;
+  padding: 3px 12px;
+  color: var(--gc);
+  background: color-mix(in srgb, var(--gc) 12%, var(--surface));
+}
+.mcd-mkt-body {
+  padding: 0 22px 20px;
+}
+.mcd-layer {
+  display: grid;
+  grid-template-columns: 28px 1fr 40px;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.mcd-layer > .num {
+  text-align: right;
+}
+.mcd-bar {
+  position: relative;
+  height: 10px;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-full);
+}
+.mcd-bar::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  bottom: -3px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.mcd-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-full);
+}
+.mcd-bar i.pos {
+  background: var(--grade-attack);
+}
+.mcd-bar i.neg {
+  background: var(--alert-text);
+}
+.mcd-ev {
+  grid-column: 2 / -1;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.mcd-ev strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.mcd-sub {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 18px 0 6px;
+}
+.mcd-para {
+  font-size: 14px;
+  margin: 4px 0;
+}
+.mcd-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.mcd-table td {
+  padding: 7px 8px 7px 0;
+  border-top: 1px solid var(--divider);
+  vertical-align: top;
+}
+.mcd-table td:first-child {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mcd-vol td:first-child {
+  font-size: 13.5px;
+  white-space: normal;
+  width: 36%;
+}
+.mcd-vol td:nth-child(2) {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mcd-table td.faint,
+.mcd-vol td:nth-child(3) {
+  font-size: 12.5px;
+}
+.mcd-tone-good {
+  color: var(--grade-attack);
+}
+.mcd-tone-bad {
+  color: var(--alert-text);
+}
+.mcd-tone-info {
+  color: var(--grade-select);
+}
+.mcd-tone-warn {
+  color: var(--gold-text);
+}
+.mcd-rules {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  font-size: 14px;
+}
+.mcd-bad {
+  color: var(--alert-text);
+}
+.mcd-ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
+@media (max-width: 480px) {
+  .mcd-rules {
+    grid-template-columns: 1fr;
+  }
+}
+.mcd-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mcd-events li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--divider);
+  font-size: 14px;
+}
+.mcd-events li:first-child {
+  border-top: 0;
+}
+.mcd-events .chip {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.mcd-details summary {
+  cursor: pointer;
+  list-style: none;
+  min-height: 24px;
+}
+.mcd-details summary::-webkit-details-marker {
+  display: none;
+}
+.mcd-details summary::after {
+  content: ' 펼치기';
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-faint);
+}
+.mcd-details[open] summary::after {
+  content: ' 접기';
+}
+.mcd-more {
+  margin-top: 12px;
+}
+.mcd-md {
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+.mcd-md h3 {
+  font-size: 15px;
+  margin: 18px 0 6px;
+}
+.mcd-md p {
+  margin: 8px 0;
+}
+.mcd-md ul,
+.mcd-md ol {
+  padding-left: 20px;
+}
+.mcd-md-table {
+  overflow-x: auto;
+}
+.mcd-md-table table {
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.mcd-md-table th,
+.mcd-md-table td {
+  border-bottom: 1px solid var(--divider);
+  padding: 6px 10px 6px 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* 입력 */
+.mcd-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.mcd-fieldset legend {
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+.mcd-stepper {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-full);
+  background: var(--fill-neutral);
+}
+.mcd-stepper output {
+  flex: 1;
+  text-align: center;
+  font-weight: 700;
+}
+.mcd-stepper .icon-btn {
+  border: 0;
+  background: transparent;
+  font-size: 20px;
+  cursor: pointer;
+  color: var(--text);
+}
+.mcd-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+  cursor: pointer;
+}
+.mcd-paste:focus-visible,
+.mcd-paste.drag {
+  outline: none;
+  border-style: solid;
+  border-color: var(--brand-text);
+  background: var(--brand-tint);
+}
+
+/* 대화 */
+.mcd-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 30vh;
+}
+.mcd-msg {
+  max-width: 88%;
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  font-size: 15px;
+}
+.mcd-msg.me {
+  align-self: flex-end;
+  background: var(--brand);
+  color: var(--on-brand);
+  border-bottom-right-radius: var(--radius-sm);
+  white-space: pre-wrap;
+}
+.mcd-msg.ai {
+  align-self: flex-start;
+  background: var(--surface);
+  box-shadow: var(--shadow-low);
+  border-bottom-left-radius: var(--radius-sm);
+}
+.mcd-composer {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.mcd-composer textarea {
+  flex: 1;
+  resize: none;
+  min-height: var(--touch);
+  max-height: 140px;
+  padding-top: 11px;
+}
+@media (max-width: 899px) {
+  .mcd-composer {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px);
   }
 }

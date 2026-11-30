@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react'
-import { AnalysisIcon, CalculatorIcon, CalendarIcon, NotesIcon, TradesIcon } from './icons'
+import { AnalysisIcon, CalculatorIcon, CalendarIcon, MarketIcon, NotesIcon, TradesIcon } from './icons'
 
-export type TabId = 'calendar' | 'trades' | 'calculator' | 'analysis' | 'notes'
+export type TabId = 'calendar' | 'market' | 'trades' | 'calculator' | 'analysis' | 'notes'
 /** Tabs plus screens reached from elsewhere (settings opens from the sync status). */
 export type RouteId = TabId | 'settings'
 
@@ -11,9 +11,10 @@ export interface RouteDef {
   Icon: ComponentType<{ size?: number }>
 }
 
-/** Order = sidebar / bottom-tab order (PRD 9: 캘린더(홈) · 트레이드 · 계산기 · 분석 · 노트). */
+/** Order = sidebar / bottom-tab order (PRD 9: 캘린더(홈) · 트레이드 · 계산기 · 분석 · 노트, 1.8.0에 마켓 추가). */
 export const ROUTES: RouteDef[] = [
   { id: 'calendar', label: '캘린더', Icon: CalendarIcon },
+  { id: 'market', label: '마켓', Icon: MarketIcon },
   { id: 'trades', label: '트레이드', Icon: TradesIcon },
   { id: 'calculator', label: '계산기', Icon: CalculatorIcon },
   { id: 'analysis', label: '분석', Icon: AnalysisIcon },

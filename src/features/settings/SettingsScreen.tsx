@@ -7,6 +7,7 @@ import { BackupCard } from './BackupCard'
 import { RulesCard, TagsCard } from './TagsRulesCard'
 import { GoalsCard } from './GoalsCard'
 import { TradingSettingsCard } from './TradingSettingsCard'
+import { MarketConnectionCard } from '../market/MarketConnectionCard'
 import { WeeklyQuestionsCard } from './WeeklyQuestionsCard'
 
 type TestState = { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok'; message: string } | { kind: 'fail'; message: string }
@@ -162,6 +163,8 @@ export function SettingsScreen() {
         </div>
         <p className="help">변경은 저장 1.5초 뒤, 온라인으로 돌아올 때, 그리고 5분마다 자동으로 동기화됩니다.</p>
       </section>
+
+      <MarketConnectionCard />
 
       <BackupCard />
 

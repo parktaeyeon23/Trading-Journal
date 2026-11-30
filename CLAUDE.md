@@ -21,7 +21,7 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 /src
   /core      손익·R·사이징·등급 계산. 순수 함수만. React·IndexedDB import 금지
   /data      백엔드 어댑터 인터페이스, GAS 어댑터, IndexedDB 캐시, 동기화
-  /features  calendar, trades, chartbook, calculator, analysis, notes
+  /features  calendar, market, trades, chartbook, calculator, analysis, notes
   /ui        공통 컴포넌트, 테마 토큰(tokens.css), 앱 셸, 라우팅
 /gas         Apps Script 소스 (.js, clasp가 .gs로 올림), appsscript.json. 배포·API는 gas/README.md
 /tests       core 단위 테스트 (/tests/core), GAS를 가짜 서비스로 돌리는 테스트 (/tests/gas)
@@ -41,7 +41,7 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 
 ## 불변 규칙
 
-- 화면은 `src/data/repo.ts`의 `LocalRepo`(Zustand `useData`로 얻음)로만 읽고 쓴다. 데이터 네트워크는 `SyncEngine`만 쓴다. 예외: 실시간 시세는 `useData().getQuote` (실패하면 동기화된 MarketCache로 대체).
+- 화면은 `src/data/repo.ts`의 `LocalRepo`(Zustand `useData`로 얻음)로만 읽고 쓴다. 데이터 네트워크는 `SyncEngine`만 쓴다. 예외: 실시간 시세는 `useData().getQuote` (실패하면 동기화된 MarketCache로 대체). 예외 2: 마켓 탭(`#/market`)은 별도 마켓 컨디션 GAS를 `src/data/marketCondition.ts`의 `mcdCall`로만 부른다. 마켓 판정·계좌 입력은 그 서버에 있고 저널 시트·IndexedDB에 저장하지 않는다. 접속 정보는 localStorage `mcd.cfg`(이 기기).
   - 앱 설정값(계좌 규모, 기본 RPT, 상한 등)은 Settings 엔티티, `src/data/settings.ts`로 읽고 쓴다.
   - 포지션을 바꾸는 쓰기(계획·체결·손절 이동·복기)는 `src/data/trades.ts` 함수로만 한다. 상태(planned/open/review_pending/done)는 체결과 복기에서 자동으로 정해진다.
   - 체결 정렬은 항상 `compareFills` (ts, 같으면 created_at). 기본 태그·규칙은 고정 id로 시드한다.
@@ -62,6 +62,7 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
   - MFE/MAE용 종목 일봉은 GAS `getBars`로 받아 MarketCache(`KR:042700|날짜`)에 저장·동기화 (`src/data/barBackfill.ts`).
   - 진입 근거 태그는 Tag family `reason`, 계획에서 `setReasonTags`로만 바꾼다. 복기 저장은 reason 태그를 건드리지 않는다.
   - 저장된 뷰는 Settings `saved_views`, 월말 대조는 Settings `recon_YYYY-MM`.
+- 마켓 컨디션 화면 계산(서킷브레이커 남은 횟수·등급 순서·층 막대)은 `src/core/marketCondition.ts`. 한도 표 `MCD_LIMITS`는 마켓 컨디션 서버 `Core.gs`의 LIMITS와 같아야 한다. 등급 색은 `--grade-*` 토큰(손익 색 쓰지 않기).
 - 목표·손실 한도는 R 단위, 청산 실현분만 센다 (`src/core/goals.ts`, Settings `goal_monthly_r`·`loss_limit_daily_r`·`loss_limit_weekly_r`). 계산은 App에서 한 번 하고 `RiskContext`로 나눠 쓴다. 한도 도달은 경고만 하고 기록을 막지 않는다.
 - R은 항상 원 손절가 기준. 손절 이동 후에도 바뀌지 않는다.
 - 손익·R·MFE/MAE는 저장하지 않고 체결과 시세 캐시에서 계산한다.
