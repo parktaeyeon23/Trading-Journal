@@ -46,6 +46,15 @@ export function saveMcdConfig(c: McdConfig) {
   window.dispatchEvent(new Event('mcd-config'))
 }
 
+/** 마지막으로 받은 판정 전체. 새 판정이 나오기 전까지는 이걸 그대로 보여준다. */
+export const readCachedLatest = () => readLocal<McdLatest>('latest')
+export function saveCachedLatest(j: McdLatest) {
+  const { latest, account, options, status } = j
+  writeLocal('latest', { latest, account, options, status })
+}
+/** 판정 시각 (서버 state.updated와 같은 값). 비교용. */
+export const judgedAt = (j: McdLatest | null | undefined) => j?.latest?.dashboard?.judged_at ?? null
+
 export interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
@@ -137,6 +146,14 @@ export interface McdLatest {
   account?: McdAccount
   options?: Record<string, McdOptionValues>
   status?: McdStatus
+}
+
+/** 'status' 응답: 가벼운 확인용. latest_at이 저장된 판정 시각과 다를 때만 'latest'를 받는다. */
+export interface McdStatusResponse {
+  status?: McdStatus
+  latest_at?: string | null
+  account?: McdAccount
+  options?: Record<string, McdOptionValues>
 }
 
 /** MCD 서버 호출. 실패는 화면에 그대로 보여줄 한국어 메시지로 던진다. */

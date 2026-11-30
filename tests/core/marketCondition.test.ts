@@ -9,6 +9,7 @@ import {
   layerBar,
   marketOrder,
   marketSession,
+  needsLatest,
   optionAge,
   shortStamp,
 } from '../../src/core/marketCondition'
@@ -102,5 +103,14 @@ describe('shortStamp / isRunning / cleanOptionValue', () => {
     expect(cleanOptionValue('call_wall', '$ 1,720 ')).toBe('1720')
     expect(cleanOptionValue('vol_vs_30d_pct', '100.7%')).toBe('100.7')
     expect(cleanOptionValue('data_updated_at', ' 2026-11-28 03:05 ')).toBe('2026-11-28 03:05')
+  })
+})
+
+describe('needsLatest', () => {
+  it('fetches only when the server has a different judgment than the device', () => {
+    expect(needsLatest(null, '2026-12-01T00:40')).toBe(true)
+    expect(needsLatest('2026-11-30T23:21', '2026-12-01T00:40')).toBe(true)
+    expect(needsLatest('2026-12-01T00:40', '2026-12-01T00:40')).toBe(false)
+    expect(needsLatest('2026-12-01T00:40', null)).toBe(false)
   })
 })

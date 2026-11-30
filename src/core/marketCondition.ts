@@ -135,3 +135,8 @@ export function cleanOptionValue(name: string, raw: string): string {
   if (name === 'data_updated_at' || name === 'nearest_expiry') return raw.trim()
   return raw.replace(/[$,%\s]/g, '')
 }
+
+/** 저장된 판정을 새로 받아야 하는가: 서버의 마지막 판정 시각이 있고, 기기에 저장된 것과 다를 때만. */
+export function needsLatest(cachedAt: string | null | undefined, serverAt: string | null | undefined): boolean {
+  return !!serverAt && serverAt !== cachedAt
+}

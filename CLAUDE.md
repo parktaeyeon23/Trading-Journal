@@ -41,7 +41,7 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 
 ## 불변 규칙
 
-- 화면은 `src/data/repo.ts`의 `LocalRepo`(Zustand `useData`로 얻음)로만 읽고 쓴다. 데이터 네트워크는 `SyncEngine`만 쓴다. 예외: 실시간 시세는 `useData().getQuote` (실패하면 동기화된 MarketCache로 대체). 예외 2: 마켓 탭(`#/market`)은 별도 마켓 컨디션 GAS를 `src/data/marketCondition.ts`의 `mcdCall`로만 부른다. 마켓 판정·계좌 입력은 그 서버에 있고 저널 시트·IndexedDB에 저장하지 않는다. 접속 정보는 localStorage `mcd.cfg`(이 기기).
+- 화면은 `src/data/repo.ts`의 `LocalRepo`(Zustand `useData`로 얻음)로만 읽고 쓴다. 데이터 네트워크는 `SyncEngine`만 쓴다. 예외: 실시간 시세는 `useData().getQuote` (실패하면 동기화된 MarketCache로 대체). 예외 2: 마켓 탭(`#/market`)은 별도 마켓 컨디션 GAS를 `src/data/marketCondition.ts`의 `mcdCall`로만 부른다. 마켓 판정·계좌 입력은 그 서버에 있고 저널 시트·IndexedDB에 저장하지 않는다. 접속 정보는 localStorage `mcd.cfg`(이 기기). 마지막 판정은 `mcd.latest`에 저장해 먼저 보여주고, MCD `status`의 `latest_at`이 저장된 `judged_at`과 다를 때만 `latest`를 받는다 (`needsLatest`). 판정 실행은 '지금 판정'으로만 (MCD 서버 자동 예약 없음).
   - 앱 설정값(계좌 규모, 기본 RPT, 상한 등)은 Settings 엔티티, `src/data/settings.ts`로 읽고 쓴다.
   - 포지션을 바꾸는 쓰기(계획·체결·손절 이동·복기)는 `src/data/trades.ts` 함수로만 한다. 상태(planned/open/review_pending/done)는 체결과 복기에서 자동으로 정해진다.
   - 체결 정렬은 항상 `compareFills` (ts, 같으면 created_at). 기본 태그·규칙은 고정 id로 시드한다.

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { defaultSession, isRunning, shortStamp, type McdSession } from '../../core/marketCondition'
+import { defaultSession, isRunning, needsLatest, shortStamp, type McdSession } from '../../core/marketCondition'
 import {
+  judgedAt,
   mcdCall,
+  readCachedLatest,
   readMcdConfig,
+  saveCachedLatest,
   shrinkImage,
   type McdAccount,
   type McdLatest,
   type McdOptionValues,
   type McdStatus,
+  type McdStatusResponse,
 } from '../../data/marketCondition'
 import { hrefFor, navigate } from '../../ui/routes'
 import { useRoute } from '../../ui/useRoute'
@@ -28,11 +32,13 @@ export function MarketScreen() {
   const route = useRoute()
   const view: View = route.param === 'input' || route.param === 'chat' ? route.param : 'verdict'
   const [hasToken, setHasToken] = useState(() => !!readMcdConfig().token)
-  const [data, setData] = useState<McdLatest | null>(null)
-  const [account, setAccount] = useState<McdAccount | null>(null)
-  const [options, setOptions] = useState<Record<string, McdOptionValues>>({})
+  // 마지막 판정은 기기에 저장돼 있다: 열자마자 그대로 보여주고, 서버에 새 판정이 있을 때만 바꾼다.
+  const [data, setData] = useState<McdLatest | null>(() => readCachedLatest())
+  const [account, setAccount] = useState<McdAccount | null>(() => readCachedLatest()?.account ?? null)
+  const [options, setOptions] = useState<Record<string, McdOptionValues>>(() => readCachedLatest()?.options ?? {})
+  const cachedAt = useRef<string | null>(judgedAt(readCachedLatest()))
   const [session, setSession] = useState<McdSession>(() => defaultSession(new Date()))
-  const [msg, setMsg] = useState<Msg>(() => (readMcdConfig().token ? { text: '불러오는 중…' } : null))
+  const [msg, setMsg] = useState<Msg>(() => (readMcdConfig().token && !readCachedLatest() ? { text: '불러오는 중…' } : null))
   const [busy, setBusy] = useState(false)
   const [running, setRunning] = useState(false)
   const [ticker, setTicker] = useState<Ticker>('SPY')
@@ -58,38 +64,62 @@ export function MarketScreen() {
     else setMsg(null)
   }, [])
 
-  const apply = useCallback(
+  // 계좌·옵션 입력은 다른 기기에서 바뀌었을 수 있다. 내용이 같으면 state를 바꾸지 않는다 (입력 중인 폼 유지).
+  const applyShared = useCallback((a?: McdAccount, o?: Record<string, McdOptionValues>) => {
+    if (a) setAccount((p) => (JSON.stringify(p) === JSON.stringify(a) ? p : a))
+    if (o) setOptions((p) => (JSON.stringify(p) === JSON.stringify(o) ? p : o))
+  }, [])
+
+  const applyLatest = useCallback(
     (j: McdLatest) => {
+      saveCachedLatest(j)
+      cachedAt.current = judgedAt(j)
       setData(j)
-      setAccount(j.account ?? null)
-      setOptions(j.options ?? {})
+      applyShared(j.account, j.options)
       showStatus(j.status)
     },
-    [showStatus],
+    [applyShared, showStatus],
   )
   const fail = useCallback((e: unknown) => setMsg({ text: (e as Error).message, bad: true }), [])
 
   const load = useCallback(async () => {
     try {
       const j = await mcdCall<McdLatest>('latest')
-      if (alive.current) apply(j)
+      if (alive.current) applyLatest(j)
     } catch (e) {
       if (alive.current) fail(e)
     }
-  }, [apply, fail])
+  }, [applyLatest, fail])
 
-  // 처음 열 때와 비밀번호가 새로 저장됐을 때 불러온다.
+  /** 가벼운 확인: 서버의 마지막 판정 시각이 저장된 것과 다를 때만 전체 판정을 받는다. */
+  const sync = useCallback(async () => {
+    const r = await mcdCall<McdStatusResponse>('status')
+    if (!alive.current) return
+    applyShared(r.account, r.options)
+    if (needsLatest(cachedAt.current, r.latest_at)) {
+      const j = await mcdCall<McdLatest>('latest')
+      if (alive.current) applyLatest(j)
+    } else showStatus(r.status)
+  }, [applyShared, applyLatest, showStatus])
+
+  // 탭을 열 때, 비밀번호가 새로 저장됐을 때, 앱으로 다시 돌아왔을 때 확인한다 (다른 기기에서 한 판정을 받아 옴).
   useEffect(() => {
     if (!hasToken) return
     let live = true
-    mcdCall<McdLatest>('latest').then(
-      (j) => live && apply(j),
-      (e) => live && fail(e),
-    )
+    const check = () => {
+      sync().catch((e) => live && fail(e))
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check()
+    }
+    const id = setTimeout(check, 0)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       live = false
+      clearTimeout(id)
+      document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [hasToken, apply, fail])
+  }, [hasToken, sync, fail])
 
   // 판정 진행 중이면 15초마다 상태를 본다. 끝나면 새 판정을 불러온다.
   useEffect(() => {
@@ -130,6 +160,8 @@ export function MarketScreen() {
     try {
       const j = await mcdCall<{ account: McdAccount }>('account', { account: patch })
       setAccount(j.account)
+      const c = readCachedLatest()
+      if (c) saveCachedLatest({ ...c, account: j.account })
       setMsg({ text: done })
     } catch (e) {
       setMsg({ text: (e as Error).message, bad: true })
@@ -150,6 +182,8 @@ export function MarketScreen() {
     try {
       const j = await mcdCall<{ options: Record<string, McdOptionValues> }>('options_save', { ticker, values })
       setOptions(j.options ?? {})
+      const c = readCachedLatest()
+      if (c) saveCachedLatest({ ...c, options: j.options ?? {} })
       setMsg({ text: `${ticker} 옵션 값을 저장했습니다. 다음 판정부터 반영됩니다.` })
     } catch (e) {
       setMsg({ text: (e as Error).message, bad: true })
