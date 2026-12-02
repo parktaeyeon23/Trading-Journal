@@ -15,6 +15,7 @@ export function DailyNoteEditor({ date }: { date: string }) {
       donts: (await r.list('Rules')).filter((x) => x.setup === DONT_RULES && x.active !== false),
     }),
     [date],
+    { on: ['DailyNotes', 'Rules'] },
   )
   // The previous day's result lingers until this day's read lands; wait for the right one.
   if (!data || data.date !== date) return <p className="empty">불러오는 중…</p>

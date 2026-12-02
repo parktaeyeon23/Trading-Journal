@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatPrice } from '../../core/format'
-import { loadAllTrades, type TradeBundle } from '../../data/trades'
+import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import { Gallery } from '../chartbook/Gallery'
 import { postChartDays } from '../chartbook/postChart'
 import { todayKst } from '../calendar/calText'
@@ -41,7 +41,7 @@ export function TradesScreen() {
 }
 
 function TradeList() {
-  const trades = useRepoQuery((r) => loadAllTrades(r), [])
+  const trades = useRepoQuery((r) => loadAllTrades(r), [], { on: TRADE_ENTITIES })
   const [sheet, setSheet] = useState<null | 'plan' | 'fill'>(null)
   const [doneShown, setDoneShown] = useState(DONE_PAGE)
   const [view, setViewState] = useState<View>(savedView)

@@ -51,7 +51,9 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
   - 변경 알림(`repo.onChange`)은 출처를 함께 준다: `local`(이 기기 쓰기)만 동기화를 예약하고, 서버에서 받은 `server` 행은 다시 동기화하지 않는다. 주기 동기화는 앱이 화면에 보일 때만, 다시 보이면 바로 한 번.
   - 여러 화면이 쓰는 무거운 읽기는 `cachedRead`(`src/data/readCache.ts`)로 관련 엔티티가 바뀔 때만 다시 계산한다 (`loadAllTrades`, 캘린더·분석·주간 기반 데이터). 결과는 공유되므로 고치지 않는다.
   - MarketCache는 통째로 읽지 않고 `repo.listSymbol(심볼)`(symbol_date 색인)로 필요한 심볼만 읽는다.
-  - 업로드 큐 변화는 `uploadsVersion`으로 따로 센다. 큐를 읽는 쿼리만 `useRepoQuery(..., { uploads: true })`.
+  - 화면 읽기 `useRepoQuery(fn, deps, { on: [엔티티…] })`는 읽는 엔티티를 빠짐없이 적는다 (헬퍼가 읽는 것 포함, 공용 목록 `TRADE_ENTITIES`·`CALENDAR_BASE_ENTITIES`·`ANALYSIS_BASE_ENTITIES`·`WEEK_BASE_ENTITIES`). 빠지면 그 화면이 갱신되지 않는다.
+  - 서버에서 되돌아온 같은 버전 행(같은 `updated_at`, 서버 도장 `synced_at`·`schema_version` 제외 내용 동일)은 다시 쓰지 않는다 (`sameRow`, `src/data/syncPlan.ts`).
+  - 업로드 큐 변화는 `uploadsVersion`으로 따로 센다. 큐를 읽는 쿼리만 `useRepoQuery(..., { on: [], uploads: true })`.
   - 엔티티·필드 이름은 `gas/Config.js`와 `src/data/types.ts`가 같아야 한다 (서버는 모르는 필드를 거부). 필드 추가는 둘 다 고친다.
 - 차트 이미지는 `src/data/uploads.ts`의 `UploadQueue`로만 올린다 (기기에 먼저 저장 → 업로드 성공 시 ChartImages 행). TradingView 링크·삭제는 `src/data/charts.ts`·`repo.remove`. 복기 저장에는 ③ 청산 차트(대기 중 포함)가 필요하다.
   - 자동 차트: 창·지표는 `src/core/chartData.ts`(`planCharts`·`sma`·`ema`·`sessionVwap`), 그리기는 `src/features/chartbook/autoChart.ts`(Lightweight Charts, 동적 import), 봉은 GAS `getChartBars`(저장 안 함). 빈 슬롯만 채우고 결과는 UploadQueue로. Lightweight Charts 저작권 표기·TradingView 링크는 차트북 화면에서 지우지 않는다.

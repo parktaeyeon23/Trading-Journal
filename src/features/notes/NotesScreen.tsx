@@ -8,7 +8,7 @@ import { useRoute } from '../../ui/useRoute'
 import { longDate, md, todayKst, toneClass } from '../calendar/calText'
 import { DailyNoteEditor } from './DailyNoteEditor'
 import { notesInMonth, notesInWeek, rByDate, snippet, weekStartsOfMonth, yearMonths, type DayR, type NoteLike, type NotesView } from './noteList'
-import { loadWeekBase, weekNumbers } from './weekly'
+import { loadWeekBase, WEEK_BASE_ENTITIES, weekNumbers } from './weekly'
 import { WeeklyReviewView } from './WeeklyReviewView'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -55,7 +55,7 @@ function NotesHome() {
     const [notes, reviews, base] = await Promise.all([r.list('DailyNotes'), r.list('WeeklyReviews'), loadWeekBase(r)])
     const parsed = new Map(reviews.map((w) => [w.week_start, parseWeeklyAnswers(w.answers)]))
     return { notes, parsed, base, days: rByDate(base.events) }
-  }, [])
+  }, [], { on: [...WEEK_BASE_ENTITIES, 'DailyNotes', 'WeeklyReviews'] })
 
   const y = Number(anchor.slice(0, 4))
   const m = Number(anchor.slice(5, 7))

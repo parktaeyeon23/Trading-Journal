@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backoffMs, buildBatch, MAX_ROWS_PER_OP, shouldApplyServerRow, type OutboxEntry } from '../../src/data/syncPlan'
+import { backoffMs, buildBatch, MAX_ROWS_PER_OP, sameRow, shouldApplyServerRow, type OutboxEntry } from '../../src/data/syncPlan'
 import type { BaseRow, EntityName } from '../../src/data/types'
 
 const row = (id: string, updated_at = '2026-10-08T00:00:00.000Z', extra: Record<string, unknown> = {}): BaseRow =>
@@ -40,7 +40,14 @@ describe('shouldApplyServerRow', () => {
   it('applies new rows and newer versions', () => {
     expect(shouldApplyServerRow(undefined, server, false)).toBe(true)
     expect(shouldApplyServerRow(row('p1', '2026-10-08T00:00:01.000Z'), server, false)).toBe(true)
-    expect(shouldApplyServerRow(row('p1', '2026-10-08T00:00:05.000Z'), server, false)).toBe(true)
+  })
+  it('skips the same version coming back (own push echoed by the pull)', () => {
+    expect(shouldApplyServerRow(row('p1', '2026-10-08T00:00:05.000Z'), { ...server, synced_at: '2026-10-08T00:00:06.000Z' }, false)).toBe(false)
+    expect(shouldApplyServerRow(row('p1', '2026-10-08T00:00:05.000Z', { note: null }), server, false)).toBe(false)
+  })
+  it('still applies a same-timestamp row whose content differs', () => {
+    expect(shouldApplyServerRow(row('p1', '2026-10-08T00:00:05.000Z', { status: 'open' }), row('p1', '2026-10-08T00:00:05.000Z', { status: 'done' }), false)).toBe(true)
+    expect(shouldApplyServerRow(row('p1', '2026-10-08T00:00:05.000Z', { a: [1] }), row('p1', '2026-10-08T00:00:05.000Z', { a: [2] }), false)).toBe(true)
   })
   it('never overwrites a newer local copy or an unsent local change', () => {
     expect(shouldApplyServerRow(row('p1', '2026-10-08T00:00:09.000Z'), server, false)).toBe(false)
@@ -52,5 +59,16 @@ describe('backoffMs', () => {
   it('doubles from 2s and caps at 5 minutes', () => {
     expect([0, 1, 2, 3].map(backoffMs)).toEqual([0, 2000, 4000, 8000])
     expect(backoffMs(20)).toBe(300000)
+  })
+})
+
+describe('sameRow', () => {
+  it('ignores synced_at and treats missing as null', () => {
+    expect(sameRow(row('a', undefined, { x: null }), row('a', undefined, { synced_at: 'z', schema_version: 1 }))).toBe(true)
+    expect(sameRow(row('a', undefined, { j: { k: 1 } }), row('a', undefined, { j: { k: 1 } }))).toBe(true)
+    expect(sameRow(row('a', undefined, { x: 1 }), row('a', undefined, { x: '1' }))).toBe(false)
+    expect(sameRow(row('a'), row('a', undefined, { no_plan: false }))).toBe(true)
+    expect(sameRow(row('a', undefined, { no_plan: true }), row('a', undefined, { no_plan: false }))).toBe(false)
+    expect(sameRow(row('a', undefined, { no_plan: null }), row('a', undefined, { no_plan: false }))).toBe(false)
   })
 })

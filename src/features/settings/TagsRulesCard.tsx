@@ -13,7 +13,7 @@ const FAMILIES: { v: Tag['family']; label: string; help: string }[] = [
 
 export function TagsCard() {
   const repo = useData((s) => s.repo)
-  const tags = useRepoQuery((r) => r.list('Tags'), []) ?? []
+  const tags = useRepoQuery((r) => r.list('Tags'), [], { on: ['Tags'] }) ?? []
   const [family, setFamily] = useState<Tag['family']>('setup')
   const [name, setName] = useState('')
   const list = tags.filter((t) => t.family === family).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
@@ -60,7 +60,7 @@ export function TagsCard() {
 
 export function RulesCard() {
   const repo = useData((s) => s.repo)
-  const data = useRepoQuery(async (r) => ({ rules: await r.list('Rules'), setups: (await r.list('Tags')).filter((t) => t.family === 'setup').map((t) => t.name) }), [])
+  const data = useRepoQuery(async (r) => ({ rules: await r.list('Rules'), setups: (await r.list('Tags')).filter((t) => t.family === 'setup').map((t) => t.name) }), [], { on: ['Rules', 'Tags'] })
   const [setup, setSetup] = useState<string>('')
   const [text, setText] = useState('')
   if (!data) return null

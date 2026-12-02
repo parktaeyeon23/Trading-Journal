@@ -19,8 +19,10 @@ export interface CalendarBase {
 }
 
 /** Shared until trades, market data, notes, tags or settings change. */
+export const CALENDAR_BASE_ENTITIES = [...TRADE_ENTITIES, 'MarketCache', 'DailyNotes', 'Tags', 'Settings'] as const
+
 export function loadCalendarBase(repo: LocalRepo): Promise<CalendarBase> {
-  return cachedRead(repo, 'calendarBase', [...TRADE_ENTITIES, 'MarketCache', 'DailyNotes', 'Tags', 'Settings'], readBase)
+  return cachedRead(repo, 'calendarBase', CALENDAR_BASE_ENTITIES, readBase)
 }
 
 async function readBase(repo: LocalRepo): Promise<CalendarBase> {
@@ -55,7 +57,7 @@ export interface CalendarModel extends CalendarBase {
  * changes — moving between months reuses it, which keeps paging instant.
  */
 export function useCalendarModel(): CalendarModel | undefined {
-  const base = useRepoQuery(loadCalendarBase, [])
+  const base = useRepoQuery(loadCalendarBase, [], { on: CALENDAR_BASE_ENTITIES })
   const { market, setup, tagIds, grade, result, basis, unit } = useFilters()
 
   const shown = useMemo(

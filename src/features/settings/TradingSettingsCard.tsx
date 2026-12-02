@@ -33,7 +33,7 @@ export function TradingSettingsCard() {
       bandB: toText(Math.round(bands.B * 100)),
       bandC: toText(Math.round(bands.C * 100)),
     }
-  }, [])
+  }, [], { on: ['Settings'] })
   if (!loaded) return null
   return <Form key={JSON.stringify(loaded)} initial={loaded} save={async (v) => repo && persist(repo, v)} />
 }

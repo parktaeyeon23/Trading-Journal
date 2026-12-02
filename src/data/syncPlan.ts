@@ -51,7 +51,30 @@ export function buildBatch(entries: OutboxEntry[]): { ops: UpsertOp[]; seqs: num
 export function shouldApplyServerRow(local: BaseRow | undefined, server: BaseRow, hasPendingChange: boolean): boolean {
   if (hasPendingChange) return false
   if (!local) return true
-  return server.updated_at >= local.updated_at
+  if (server.updated_at > local.updated_at) return true
+  // The same version coming back (our own push echoed by the next pull): writing
+  // it again would only wake every screen for nothing.
+  return server.updated_at === local.updated_at && !sameRow(local, server)
+}
+
+/** Stamps the server adds on every write; the app never reads them. */
+const SERVER_STAMPS = new Set(['synced_at', 'schema_version'])
+
+/** Field-by-field equality, ignoring the server's stamps; a missing field equals null or the server's default false. */
+export function sameRow(a: BaseRow, b: BaseRow): boolean {
+  const x = a as unknown as Record<string, unknown>
+  const y = b as unknown as Record<string, unknown>
+  for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) {
+    if (SERVER_STAMPS.has(k)) continue
+    const u = x[k] ?? null
+    const v = y[k] ?? null
+    if (u === v) continue
+    // A field the device never set comes back filled with the server's default.
+    if ((!(k in x) && v === false) || (!(k in y) && u === false)) continue
+    if (u === null || v === null || typeof u !== 'object' || typeof v !== 'object') return false
+    if (JSON.stringify(u) !== JSON.stringify(v)) return false
+  }
+  return true
 }
 
 /**

@@ -67,6 +67,8 @@ export default defineConfig({
   ],
   test: {
     include: ['tests/**/*.test.ts'],
+    // Test files share workers (each opens its own IndexedDB name and fake GAS), ~3s faster.
+    isolate: false,
     coverage: { include: ['src/core/**'] },
   },
 })

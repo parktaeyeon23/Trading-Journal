@@ -74,6 +74,7 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
       sellTaxPct: await readSetting<number | null>(r, SETTING_KEYS.sellTaxKR, null),
     }),
     [market],
+    { on: ['Settings'] },
   )
   const price = parseAmount(priceText)
   const qty = parseAmount(qtyText)

@@ -105,7 +105,7 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
   const [unit, setUnit] = useState<'R' | 'money'>('R')
   const [tab, setTab] = useState<BreakTab>('setup')
   const [drill, setDrill] = useState<{ title: string; ids: string[] } | null>(null)
-  const views = useRepoQuery((r) => readSavedViews(r), []) ?? []
+  const views = useRepoQuery((r) => readSavedViews(r), [], { on: ['Settings'] }) ?? []
   const [viewName, setViewName] = useState('')
   // Open at first when filters are already set (e.g. coming from the calendar); then the user decides.
   const [moreOpen, setMoreOpen] = useState(() => filters.market !== 'ALL' || !!filters.setup || filters.tagIds.length > 0 || !!filters.grade || !!filters.result)

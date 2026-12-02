@@ -25,8 +25,10 @@ export interface WeekBase {
 }
 
 /** Everything the weekly numbers need, read once (exit-day basis, all markets, calendar filters ignored). */
+export const WEEK_BASE_ENTITIES = [...TRADE_ENTITIES, 'MarketCache', 'Tags', 'Settings'] as const
+
 export function loadWeekBase(repo: LocalRepo): Promise<WeekBase> {
-  return cachedRead(repo, 'weekBase', [...TRADE_ENTITIES, 'MarketCache', 'Tags', 'Settings'], readWeekBase)
+  return cachedRead(repo, 'weekBase', WEEK_BASE_ENTITIES, readWeekBase)
 }
 
 async function readWeekBase(repo: LocalRepo): Promise<WeekBase> {

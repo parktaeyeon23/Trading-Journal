@@ -40,6 +40,7 @@ export function DayDetail({ date, bucket, events, byId, unit, ctx }: DayDetailPr
       return { moves, note: notes[0] ?? null }
     },
     [date],
+    { on: ['MarketCache', 'DailyNotes'] },
   )
 
   // Fill a missing index day from the backend (once per series per session). Weekends have no bars.

@@ -5,7 +5,7 @@ import { useRepoQuery } from '../../ui/useRepoQuery'
 
 /** The weekly review template. Answers keep their own question text, so editing never mislabels old reviews. */
 export function WeeklyQuestionsCard() {
-  const questions = useRepoQuery((r) => readWeeklyQuestions(r), [])
+  const questions = useRepoQuery((r) => readWeeklyQuestions(r), [], { on: ['Settings'] })
   if (!questions) return null
   return <Editor key={questions.join('\n')} initial={questions} />
 }

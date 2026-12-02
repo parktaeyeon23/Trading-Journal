@@ -22,8 +22,10 @@ export interface AnalysisBase {
 }
 
 /** Shared until trades, market data, tags or settings change. */
+export const ANALYSIS_BASE_ENTITIES = [...TRADE_ENTITIES, 'MarketCache', 'Tags', 'Settings'] as const
+
 export function loadAnalysisBase(repo: LocalRepo): Promise<AnalysisBase> {
-  return cachedRead(repo, 'analysisBase', [...TRADE_ENTITIES, 'MarketCache', 'Tags', 'Settings'], readBase)
+  return cachedRead(repo, 'analysisBase', ANALYSIS_BASE_ENTITIES, readBase)
 }
 
 async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
@@ -67,5 +69,5 @@ async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
 
 /** Rebuilt only when local data changes; filters work on this in memory. */
 export function useAnalysisBase(): AnalysisBase | undefined {
-  return useRepoQuery(loadAnalysisBase, [])
+  return useRepoQuery(loadAnalysisBase, [], { on: ANALYSIS_BASE_ENTITIES })
 }

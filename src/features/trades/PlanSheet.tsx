@@ -50,7 +50,7 @@ export function PlanSheet({ trade, onClose }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const tags = useRepoQuery((r) => r.list('Tags'), [])
+  const tags = useRepoQuery((r) => r.list('Tags'), [], { on: ['Tags'] })
   const setups = (tags ?? []).filter((t) => t.family === 'setup').map((t) => t.name)
   const reasonTags = (tags ?? []).filter((t) => t.family === 'reason').sort((a, b) => a.name.localeCompare(b.name, 'ko'))
   const reasonIds = new Set(reasonTags.map((t) => t.id))
@@ -64,7 +64,7 @@ export function PlanSheet({ trade, onClose }: Props) {
     setReasons(next)
   }
   const chosenReasons = [...picked].filter((id) => reasonIds.has(id))
-  const account = useRepoQuery((r) => readSetting<number | null>(r, SETTING_KEYS.accountSize(market), null), [market])
+  const account = useRepoQuery((r) => readSetting<number | null>(r, SETTING_KEYS.accountSize(market), null), [market], { on: ['Settings'] })
 
   const entry = parseAmount(entryText)
   const stop = parseAmount(stopText)

@@ -205,17 +205,25 @@ export class LocalRepo {
     if (!rows.length) return 0
     const tx = this.db.transaction([entity, OUTBOX], 'readwrite')
     const store = tx.objectStore(entity)
-    const pendingIdx = tx.objectStore(OUTBOX).index('entity_id')
-    let applied = 0
-    for (const row of rows) {
-      const local = (await store.get(row.id)) as BaseRow | undefined
-      const pending = (await pendingIdx.count([entity, row.id])) > 0
-      if (shouldApplyServerRow(local, row, pending)) {
-        await store.put(clean(row))
-        applied++
-      }
+    // Requests are queued together rather than one round trip per row (a first
+    // sync can bring tens of thousands of MarketCache rows); IndexedDB still
+    // runs them in order inside the transaction.
+    const range = IDBKeyRange.bound([entity, ''], [entity, '￿'])
+    const [pendingKeys, locals] = await Promise.all([
+      tx.objectStore(OUTBOX).index('entity_id').getAllKeys(range),
+      Promise.all(rows.map((r) => store.get(r.id) as Promise<BaseRow | undefined>)),
+    ])
+    const pendingIds = new Set<string>()
+    if (pendingKeys.length) {
+      const entries = await Promise.all(pendingKeys.map((k) => tx.objectStore(OUTBOX).get(k) as Promise<OutboxEntry | undefined>))
+      for (const e of entries) if (e) pendingIds.add(e.id)
     }
-    await tx.done
+    const writes: Promise<unknown>[] = []
+    rows.forEach((row, i) => {
+      if (shouldApplyServerRow(locals[i], row, pendingIds.has(row.id))) writes.push(store.put(clean(row)))
+    })
+    const applied = writes.length
+    await Promise.all([...writes, tx.done])
     if (applied) this.emit(entity, 'server')
     return applied
   }

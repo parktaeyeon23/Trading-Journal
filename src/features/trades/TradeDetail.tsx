@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { formatMoney, formatPct, formatPrice } from '../../core/format'
 import { entrySide } from '../../core/pnl'
 import { Chartbook } from '../chartbook/Chartbook'
-import { loadTrade } from '../../data/trades'
+import { loadTrade, TRADE_ENTITIES } from '../../data/trades'
 import type { Fill, StopChange } from '../../data/types'
 import { PencilIcon } from '../../ui/icons'
 import { hrefFor } from '../../ui/routes'
@@ -18,7 +18,7 @@ import { StopSheet } from './StopSheet'
 type Open = null | { kind: 'plan' } | { kind: 'fill'; side: 'buy' | 'sell'; fill?: Fill } | { kind: 'stop'; move?: StopChange }
 
 export function TradeDetail({ id }: { id: string }) {
-  const trade = useRepoQuery((r) => loadTrade(r, id), [id])
+  const trade = useRepoQuery((r) => loadTrade(r, id), [id], { on: TRADE_ENTITIES })
   const [open, setOpen] = useState<Open>(null)
 
   if (trade === undefined) return <p className="empty">불러오는 중…</p>

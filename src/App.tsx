@@ -5,7 +5,7 @@ import { readGoals } from './data/goals'
 import { RiskBanner } from './features/goals/RiskBanner'
 import { RiskContext, type RiskInfo } from './features/goals/risk'
 import { useData } from './data/dataStore'
-import { loadAllTrades } from './data/trades'
+import { loadAllTrades, TRADE_ENTITIES } from './data/trades'
 import { todayKst } from './features/calendar/calText'
 import { postChartDays } from './features/chartbook/postChart'
 import { CalendarScreen } from './features/calendar/CalendarScreen'
@@ -58,7 +58,7 @@ export default function App() {
         tradeEvents({ id: t.position.id, market: t.position.market, direction: t.position.direction, fills: t.fills, oneR: t.summary.oneR }, 'exit'),
       ),
     }
-  }, [])
+  }, [], { on: [...TRADE_ENTITIES, 'Settings'] })
 
   // "Today" moves on by itself (midnight, a new US session), so re-check every minute.
   const [now, setNow] = useState(() => new Date().toISOString())

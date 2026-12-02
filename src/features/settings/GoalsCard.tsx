@@ -7,7 +7,7 @@ import { useRepoQuery } from '../../ui/useRepoQuery'
 
 /** Monthly R goal and daily / weekly loss limits (all in R). */
 export function GoalsCard() {
-  const goals = useRepoQuery((r) => readGoals(r), [])
+  const goals = useRepoQuery((r) => readGoals(r), [], { on: ['Settings'] })
   if (!goals) return null
   return <Form key={JSON.stringify(goals)} initial={goals} />
 }

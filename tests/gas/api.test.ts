@@ -303,3 +303,54 @@ describe('in-editor test suite', () => {
     expect(() => gas.call('testApi_all')).not.toThrow()
   })
 })
+
+describe('pullAll(since) on a big sheet', () => {
+  const sheetOf = (name: string) => [...gas.spreadsheets.values()][0].getSheetByName(name)!
+  const bars = (sym: string, n: number, close = 1) =>
+    Array.from({ length: n }, (_, i) => ({ date: `2026-01-${String((i % 28) + 1).padStart(2, '0')}x${Math.floor(i / 28)}`, open: close, high: close, low: close, close }))
+  const sleep = () => new Promise((r) => setTimeout(r, 3))
+
+  it('reads only the stamp columns and the changed rows, and returns what a full read would', async () => {
+    for (let s = 0; s < 10; s++) gas.call('cacheBars_', `KR:00000${s}`, bars(`KR:00000${s}`, 200))
+    const first = api({ action: 'pullAll' })
+    expect(first.data.MarketCache).toHaveLength(2000)
+    await sleep()
+    // A quote lookup revises today's bar of two symbols and adds one new bar.
+    gas.call('cacheBars_', 'KR:000003', [{ ...bars('KR:000003', 1)[0], close: 9 }])
+    gas.call('cacheBars_', 'KR:000007', [{ ...bars('KR:000007', 1)[0], close: 9 }, { date: '2026-02-01', open: 1, high: 1, low: 1, close: 1 }])
+    const sheet = sheetOf('MarketCache')
+    const fullReads = sheet.reads
+    const res = api({ action: 'pullAll', since: first.serverTime })
+    expect(sheet.reads).toBe(fullReads) // no whole-sheet read
+    expect(res.data.MarketCache.map((r: any) => r.id).sort()).toEqual(['KR:000003|2026-01-01x0', 'KR:000007|2026-01-01x0', 'KR:000007|2026-02-01'])
+    // Same rows, same shape as the old full-read filter.
+    const all = api({ action: 'pullAll' }).data.MarketCache
+    const expected = all.filter((r: any) => (r.synced_at || r.updated_at) > first.serverTime)
+    expect(res.data.MarketCache).toEqual(expected)
+  })
+
+  it('falls back to one full read when much of the sheet changed', async () => {
+    gas.call('cacheBars_', 'KR:000001', bars('KR:000001', 100))
+    const first = api({ action: 'pullAll' })
+    await sleep()
+    gas.call('cacheBars_', 'KR:000001', bars('KR:000001', 100, 2))
+    const sheet = sheetOf('MarketCache')
+    const fullReads = sheet.reads
+    const res = api({ action: 'pullAll', since: first.serverTime })
+    expect(res.data.MarketCache).toHaveLength(100)
+    expect(sheet.reads).toBe(fullReads + 1)
+  })
+
+  it('handles empty and header-only sheets and rows from before synced_at', async () => {
+    const first = api({ action: 'pullAll' })
+    await sleep()
+    api({ action: 'upsert', entity: 'Positions', rows: [position('p1', '2030-01-01T00:00:00.000Z')] })
+    // An old row without synced_at counts by updated_at.
+    const sheet = sheetOf('Positions')
+    const col = sheet.data[0].indexOf('synced_at') + 1
+    sheet.set(2, col, '')
+    const res = api({ action: 'pullAll', since: first.serverTime })
+    expect(res.data.Positions.map((r: any) => r.id)).toEqual(['p1'])
+    expect(res.data.Fills).toEqual([])
+  })
+})

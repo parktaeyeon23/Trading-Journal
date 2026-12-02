@@ -3,7 +3,7 @@ import { formatMoney, parseAmount } from '../../core/format'
 import { monthBook, moneyMatches, type MonthBook } from '../../core/reconcile'
 import { useData } from '../../data/dataStore'
 import { readSetting, writeSetting } from '../../data/settings'
-import { loadAllTrades, type TradeBundle } from '../../data/trades'
+import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import { hrefFor } from '../../ui/routes'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { todayKst } from '../calendar/calText'
@@ -24,6 +24,7 @@ export function Reconcile({ month: initial }: { month: string | null }) {
   const data = useRepoQuery(
     async (r) => ({ month, trades: await loadAllTrades(r), saved: await readSetting<ReconRecord | null>(r, reconKey(month), null) }),
     [month],
+    { on: [...TRADE_ENTITIES, 'Settings'] },
   )
   return (
     <div className="stack">

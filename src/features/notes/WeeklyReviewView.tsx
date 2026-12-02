@@ -7,7 +7,7 @@ import { hrefFor } from '../../ui/routes'
 import { PnlText } from '../../ui/TradeBits'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { md, toneClass } from '../calendar/calText'
-import { loadWeekBase, weekNumbers, type WeekNumbers } from './weekly'
+import { loadWeekBase, WEEK_BASE_ENTITIES, weekNumbers, type WeekNumbers } from './weekly'
 
 export function WeeklyReviewView({ weekStart }: { weekStart: string }) {
   const data = useRepoQuery(
@@ -17,6 +17,7 @@ export function WeeklyReviewView({ weekStart }: { weekStart: string }) {
       return { weekStart, nums, answers: mergeQuestions(template, review.answers), memo: review.memo, saved: !!review.row }
     },
     [weekStart],
+    { on: [...WEEK_BASE_ENTITIES, 'WeeklyReviews'] },
   )
   const end = addDays(weekStart, 6)
   return (

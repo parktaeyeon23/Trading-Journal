@@ -71,6 +71,77 @@ function handleRequest(req) {
 
 // ---------- reads ----------
 
+/** When more than this share of a sheet changed, one full read beats many small ones. */
+var CHANGED_FULL_READ_SHARE_ = 0.25
+/** Most separate row blocks read one by one before reading the whole sheet instead. */
+var CHANGED_MAX_BLOCKS_ = 40
+
+/**
+ * Rows of one sheet the server wrote after sinceIso. Reads only the timestamp
+ * columns first, then just the changed rows, so a big sheet with a few new rows
+ * (MarketCache after a quote lookup) is not read and converted whole.
+ */
+function changedRows_(ss, entity, sinceIso) {
+  var sheet = ss.getSheetByName(entity)
+  if (!sheet) throw apiError_('not_setup', 'Missing sheet ' + entity + '. Run setupSheets().')
+  var lastRow = sheet.getLastRow()
+  var lastCol = sheet.getLastColumn()
+  if (lastRow < 2 || lastCol < 1) return []
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String)
+  var fields = fieldsOf(entity)
+  var sc = headers.indexOf('synced_at')
+  var uc = headers.indexOf('updated_at')
+  var isChanged = function (r) {
+    // Rows written before synced_at existed fall back to updated_at.
+    var changed = r.synced_at || r.updated_at
+    return changed && changed > sinceIso
+  }
+  var fullRead = function () {
+    return openTable_(ss, entity).rows.filter(isChanged)
+  }
+  if (uc < 0) return fullRead()
+
+  var n = lastRow - 1
+  var lo = sc < 0 ? uc : Math.min(sc, uc)
+  var hi = sc < 0 ? uc : Math.max(sc, uc)
+  var stampCells = sheet.getRange(2, lo + 1, n, hi - lo + 1).getValues()
+  var picked = []
+  stampCells.forEach(function (line, i) {
+    var stamp = {
+      synced_at: sc < 0 ? null : fromCell(fields.synced_at, line[sc - lo]),
+      updated_at: fromCell(fields.updated_at, line[uc - lo]),
+    }
+    if (isChanged(stamp)) picked.push(i)
+  })
+  if (!picked.length) return []
+  if (picked.length > n * CHANGED_FULL_READ_SHARE_) return fullRead()
+
+  // Neighbouring changed rows are read as one block.
+  var blocks = []
+  picked.forEach(function (i) {
+    var last = blocks[blocks.length - 1]
+    if (last && last.start + last.count === i) last.count++
+    else blocks.push({ start: i, count: 1 })
+  })
+  if (blocks.length > CHANGED_MAX_BLOCKS_) return fullRead()
+
+  var rows = []
+  blocks.forEach(function (b) {
+    sheet
+      .getRange(2 + b.start, 1, b.count, lastCol)
+      .getValues()
+      .forEach(function (r) {
+        var obj = {}
+        headers.forEach(function (h, c) {
+          if (fields[h]) obj[h] = fromCell(fields[h], r[c])
+        })
+        // Same as a full read: blank rows are skipped, the stamp check still applies.
+        if (obj.id && isChanged(obj)) rows.push(obj)
+      })
+  })
+  return rows
+}
+
 function pullAll_(since) {
   var sinceIso = null
   if (since !== undefined && since !== null && since !== '') {
@@ -90,18 +161,11 @@ function pullAll_(since) {
       skipped.push(entity)
       return
     }
-    var rows = openTable_(ss, entity).rows
     // First read of a sheet with no stamp yet (older deployment, never written):
     // stamp it now so later pulls can skip it. Safe under the lock: no write is in flight.
     // (A millisecond before serverTime: every write so far finished before it.)
     if (!stamps[entity]) PropertiesService.getScriptProperties().setProperty(CHANGED_PREFIX_ + entity, new Date(Date.parse(serverTime) - 1).toISOString())
-    data[entity] = sinceIso
-      ? rows.filter(function (r) {
-          // Rows written before synced_at existed fall back to updated_at.
-          var changed = r.synced_at || r.updated_at
-          return changed && changed > sinceIso
-        })
-      : rows
+    data[entity] = sinceIso ? changedRows_(ss, entity, sinceIso) : openTable_(ss, entity).rows
   })
   return { ok: true, serverTime: serverTime, data: data, skipped: skipped }
 }

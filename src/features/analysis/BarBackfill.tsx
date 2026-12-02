@@ -15,7 +15,7 @@ export function BarBackfill({ bundles }: { bundles: TradeBundle[] }) {
   const getBars = useData((s) => s.getBars)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const windows = useRepoQuery((r) => pendingWindows(r, bundles), [bundles])
+  const windows = useRepoQuery((r) => pendingWindows(r, bundles), [bundles], { on: ['MarketCache'] })
 
   if (!windows || (!windows.length && !message)) return null
 

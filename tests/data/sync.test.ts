@@ -6,6 +6,9 @@ import { GasAdapter } from '../../src/data/gasAdapter'
 import { LocalRepo } from '../../src/data/repo'
 import { SyncEngine } from '../../src/data/sync'
 import { loadGas, type FakeGas } from '../gas/fakeGas'
+import { addFill, createPlannedTrade, ensureDefaults, moveStop, saveReview } from '../../src/data/trades'
+import { saveDailyNote } from '../../src/data/notes'
+import { writeSetting } from '../../src/data/settings'
 
 const SECRET = 'test-secret'
 let dbCounter = 0
@@ -41,6 +44,22 @@ beforeEach(() => {
 
 afterEach(() => {
   engines.splice(0).forEach((e) => e.stop())
+})
+
+describe('change keys (what screen queries re-run on)', () => {
+  it('moves only for the entities that changed; a restore moves all', async () => {
+    const { repo } = await device()
+    const settings = repo.changeKey(['Settings'])
+    const trades = repo.changeKey(['Positions', 'Fills'])
+    await repo.put('Tags', { family: 'mistake', name: 'x' })
+    expect(repo.changeKey(['Settings'])).toBe(settings)
+    expect(repo.changeKey(['Positions', 'Fills'])).toBe(trades)
+    await repo.put('Fills', { position_id: 'p', side: 'buy', price: 1, qty: 1, ts: '2026-10-01T00:00:00.000Z' } as any)
+    expect(repo.changeKey(['Positions', 'Fills'])).not.toBe(trades)
+    expect(repo.changeKey(['Settings'])).toBe(settings)
+    await repo.importAll({})
+    expect(repo.changeKey(['Settings'])).not.toBe(settings)
+  })
 })
 
 describe('local writes', () => {
@@ -237,6 +256,79 @@ describe('sync with the Apps Script backend', () => {
     engine.setAdapter(null)
     expect(await engine.syncNow()).toBeNull()
     expect(engine.status.state).toBe('unconfigured')
+  })
+})
+
+describe('own pushes are not pulled back', () => {
+  it('does not re-apply or announce rows this device just pushed', async () => {
+    const { repo, engine } = await device()
+    await engine.syncNow()
+    await repo.put('Positions', { ticker: '042700', market: 'KR', direction: 'long', status: 'open' })
+    for (let i = 0; i < 3; i++) await repo.put('Tags', { family: 'mistake', name: 't' + i })
+    const events: string[] = []
+    repo.onChange((e, o) => events.push(`${e}:${o}`))
+    const report = await engine.syncNow()
+    expect(report).toMatchObject({ pushed: 4, pulled: 0 })
+    expect(events).toEqual([])
+  })
+
+  it('a full trade (plan, fills, stop, review, tags, note, setting) does not echo', async () => {
+    const { repo, engine } = await device()
+    await ensureDefaults(repo)
+    await engine.syncNow()
+    const p = await createPlannedTrade(repo, {
+      position: { ticker: 'CRDO', market: 'US', direction: 'long', setup: 'VCP 돌파', original_stop: 69.8 },
+      plan: { thesis: '돌파', plan_entry: 72.4, plan_stop: 69.8, plan_qty: 162, rpt_pct: 1.25, risk_amount: 421, pyramid_plan: { weights: [50, 30, 20] } },
+    })
+    await addFill(repo, p.id, { ts: '2026-10-02T13:00:00.000Z', side: 'buy', price: 72.55, qty: 81 })
+    await moveStop(repo, p.id, 71.9, '본전')
+    await addFill(repo, p.id, { ts: '2026-10-07T13:00:00.000Z', side: 'sell', price: 75, qty: 81 })
+    await saveReview(repo, p.id, { checklist: {}, grade: 'B', good: null, improve: null, next_rule: null, promoted_rule: false, mistakeTagIds: [], emotionTags: [] })
+    await saveDailyNote(repo, '2026-10-07', { premarket: '관망' })
+    await writeSetting(repo, 'account_size_KR', 10_000_000)
+    const events: string[] = []
+    repo.onChange((e, o) => events.push(`${e}:${o}`))
+    const report = await engine.syncNow()
+    expect(report?.rejected).toBe(0)
+    expect(report?.pushed).toBeGreaterThan(5)
+    expect(report?.pulled).toBe(0)
+    expect(events).toEqual([])
+  })
+
+  it('still applies another device\'s change', async () => {
+    const a = await device()
+    const b = await device()
+    const t = await a.repo.put('Tags', { family: 'mistake', name: '추격' })
+    await a.engine.syncNow()
+    await b.engine.syncNow()
+    await b.repo.put('Tags', { id: t.id, name: '추격매수' })
+    await b.engine.syncNow()
+    const report = await a.engine.syncNow()
+    expect(report?.pulled).toBe(1)
+    expect((await a.repo.get('Tags', t.id))?.name).toBe('추격매수')
+  })
+})
+
+describe('applying pulled rows in bulk', () => {
+  it('applies thousands of rows at once, skipping rows with unsent edits and older copies', async () => {
+    const { repo } = await device()
+    const mine = await repo.put('Tags', { family: 'mistake', name: '내 수정' })
+    const at = '2026-01-01T00:00:00.000Z'
+    const bars = Array.from({ length: 3000 }, (_, i) => ({ id: `KR:000${i % 30}|d${i}`, symbol: `KR:000${i % 30}`, date: `d${i}`, close: i, deleted: false, created_at: at, updated_at: at }))
+    expect(await repo.applyServerRows('MarketCache', bars as any)).toBe(3000)
+    expect(await repo.listSymbol('KR:0007')).toHaveLength(100)
+    // Same rows again: nothing to do, no change announced.
+    const events: string[] = []
+    repo.onChange((e) => events.push(String(e)))
+    expect(await repo.applyServerRows('MarketCache', bars as any)).toBe(0)
+    expect(events).toEqual([])
+    const other = { id: 'x', family: 'mistake', name: '서버 새것', deleted: false, created_at: at, updated_at: '2030-01-01T00:00:00.000Z' }
+    const theirs = { ...mine, name: '서버 것', updated_at: '2030-01-01T00:00:00.000Z' }
+    const older = { ...other, id: 'x', name: '옛것', updated_at: '2020-01-01T00:00:00.000Z' }
+    expect(await repo.applyServerRows('Tags', [theirs, other] as any)).toBe(1)
+    expect((await repo.get('Tags', mine.id))?.name).toBe('내 수정')
+    expect(await repo.applyServerRows('Tags', [older] as any)).toBe(0)
+    expect((await repo.get('Tags', 'x'))?.name).toBe('서버 새것')
   })
 })
 

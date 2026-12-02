@@ -20,7 +20,7 @@ const PHASES: { v: Phase; label: string }[] = [
 export function ReviewForm({ trade }: { trade: TradeBundle }) {
   const repo = useData((s) => s.repo)
   const uploads = useData((s) => s.uploads)
-  const pending = useRepoQuery(async () => (uploads ? uploads.list(trade.position.id) : []), [uploads, trade.position.id], { uploads: true })
+  const pending = useRepoQuery(async () => (uploads ? uploads.list(trade.position.id) : []), [uploads, trade.position.id], { on: [], uploads: true })
   const data = useRepoQuery(
     async (r) => ({
       rules: rulesForSetup(await r.list('Rules'), trade.position.setup),
@@ -28,6 +28,7 @@ export function ReviewForm({ trade }: { trade: TradeBundle }) {
       bands: await readSetting<GradeBands>(r, SETTING_KEYS.gradeBands, { A: 1, B: 0.8, C: 0.6 }),
     }),
     [trade.position.setup],
+    { on: ['Rules', 'Tags', 'Settings'] },
   )
 
   const auto = autoChecks({ direction: trade.position.direction, originalStop: trade.position.original_stop, plan: trade.plan, fills: trade.fills })

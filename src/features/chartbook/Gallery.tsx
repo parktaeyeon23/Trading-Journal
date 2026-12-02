@@ -24,7 +24,7 @@ const GRADES = ['A', 'B', 'C', 'D'] as const
 
 /** Closed trades as chart cards, filterable, with a win/loss side-by-side mode. */
 export function Gallery({ trades }: { trades: TradeBundle[] }) {
-  const mistakeTags = useRepoQuery(async (r) => (await r.list('Tags')).filter((t) => t.family === 'mistake'), []) ?? []
+  const mistakeTags = useRepoQuery(async (r) => (await r.list('Tags')).filter((t) => t.family === 'mistake'), [], { on: ['Tags'] }) ?? []
   const [f, setF] = useState<GalleryFilters>(NO_FILTERS)
   const [compare, setCompare] = useState(false)
   const [now] = useState(() => new Date())

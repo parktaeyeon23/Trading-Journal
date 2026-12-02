@@ -29,7 +29,7 @@ export function Chartbook({ trade }: { trade: TradeBundle }) {
   const uploads = useData((s) => s.uploads)
   const configured = useData((s) => !!s.config)
   const positionId = trade.position.id
-  const pending = useRepoQuery(async () => (uploads ? uploads.list(positionId) : []), [uploads, positionId], { uploads: true }) ?? []
+  const pending = useRepoQuery(async () => (uploads ? uploads.list(positionId) : []), [uploads, positionId], { on: [], uploads: true }) ?? []
   const items = itemsFromTrade(trade, pending, objectUrlsFor(pending))
   useEffect(() => releaseObjectUrls(positionId, pending))
 
