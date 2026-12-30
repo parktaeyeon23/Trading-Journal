@@ -63,6 +63,22 @@ describe('positionPnl — moving average', () => {
     expect(p.realizedGross - p.feesTotal).toBe(82)
   })
 
+  it('charges every entry fee once when shares are re-bought after a partial exit', () => {
+    n = 0
+    const p = positionPnl('long', [f('buy', 100, 100, { fee: 1000 }), f('sell', 100, 50), f('buy', 100, 100, { fee: 3000 }), f('sell', 100, 150)])
+    // exit 1 takes half of the first fee; exit 2 the 500 left plus the 3,000
+    expect(p.exits.map((e) => e.net)).toEqual([-500, -3500])
+    expect(p.realizedNet).toBe(-p.feesTotal)
+  })
+
+  it('leaves the fees of still-open shares out, also for shorts', () => {
+    n = 0
+    const p = positionPnl('short', [f('sell', 100, 100, { fee: 10, tax: 10 }), f('buy', 100, 50), f('sell', 100, 50, { fee: 30 }), f('buy', 100, 50)])
+    // carried after re-entry: 10 + 30 over 100 shares; half of it is realized
+    expect(p.exits.map((e) => e.net)).toEqual([-10, -20])
+    expect(p.openQty).toBe(50)
+  })
+
   it('flags and caps an exit larger than the open position', () => {
     n = 0
     const p = positionPnl('long', [f('buy', 10, 5), f('sell', 12, 8)])

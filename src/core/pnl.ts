@@ -73,7 +73,8 @@ export function positionPnl(direction: Direction, fills: PnlFill[]): PositionPnl
   let avgCost = 0
   let entryQty = 0
   let entryValue = 0
-  let entryFees = 0
+  /** Entry fee/tax still carried by the open shares. */
+  let openFees = 0
   let exitQty = 0
   let exitValue = 0
   let feesTotal = 0
@@ -87,7 +88,7 @@ export function positionPnl(direction: Direction, fills: PnlFill[]): PositionPnl
       openQty += f.qty
       entryQty += f.qty
       entryValue += f.price * f.qty
-      entryFees += costOf(f)
+      openFees += costOf(f)
       continue
     }
     let qty = f.qty
@@ -97,7 +98,8 @@ export function positionPnl(direction: Direction, fills: PnlFill[]): PositionPnl
     }
     if (qty <= 0) continue
     const gross = (f.price - avgCost) * qty * sign
-    const entryFeeShare = entryQty > 0 ? (entryFees * qty) / entryQty : 0
+    const entryFeeShare = (openFees * qty) / openQty
+    openFees -= entryFeeShare
     exits.push({ fillId: f.id, ts: f.ts, qty, price: f.price, avgCost, gross, net: gross - costOf(f) - entryFeeShare })
     openQty -= qty
     exitQty += qty
