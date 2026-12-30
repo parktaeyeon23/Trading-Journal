@@ -28,3 +28,6 @@ dist-ssr
 .clasprc.json
 coverage
 .env*
+
+# 화면 검증 증거 (.claude/skills/verify-alpha-journal)
+.verify/

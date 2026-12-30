@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+/**
+ * Drives the real ALPHA JOURNAL build in Chromium the way a user does.
+ *   node .claude/skills/verify-alpha-journal/scripts/verify.mjs [doctor | all | <journey> ...] [--no-build]
+ * Every journey gets a fresh browser profile. Any request that leaves localhost is blocked,
+ * so a run can never reach the real Google Sheet, Drive or market server.
+ * Evidence goes to .verify/<run>/ and is never deleted by this script.
+ */
+import { execSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+const NOW = '2026-12-16T03:00:00Z' // Wed 12:00 KST, so "today" and the seed never drift
+const args = process.argv.slice(2)
+const noBuild = args.includes('--no-build')
+const wanted = args.filter((a) => !a.startsWith('--'))
+const RUN = join(ROOT, '.verify', new Date().toISOString().replace(/[:.]/g, '-'))
+
+function loadPlaywright() {
+  const require = createRequire(join(ROOT, 'package.json'))
+  const tries = ['playwright']
+  try {
+    tries.push(join(execSync('npm root -g', { encoding: 'utf8' }).trim(), 'playwright'))
+  } catch { /* npm missing: the message below covers it */ }
+  for (const t of tries) {
+    try { return require(t) } catch { /* next */ }
+  }
+  console.error('Playwright가 없습니다: npm i -g playwright && npx playwright install chromium')
+  process.exit(2)
+}
+
+// ---------- journeys ----------
+const field = (scope, name) => scope.getByLabel(name, { exact: false }).first()
+const btn = (scope, name, exact = true) => scope.getByRole('button', { name, exact })
+const won = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}₩${Math.abs(Math.round(n)).toLocaleString('en-US')}`
+
+async function newPlan(t, { ticker, entry, stop, qty }) {
+  const { page } = t
+  await page.goto(t.url('#/trades'))
+  await btn(page, '+ 새 계획').click()
+  const s = page.getByRole('dialog', { name: '새 계획' })
+  await field(s, '티커').fill(ticker)
+  await field(s, '셋업').fill('VCP 돌파')
+  await field(s, '진입 근거').fill('피벗 돌파')
+  await field(s, '무효화 조건').fill('당일 저가 이탈')
+  await field(s, '계획 진입가').fill(String(entry))
+  await field(s, '손절가').fill(String(stop))
+  await field(s, '계획 수량').fill(String(qty))
+  return s
+}
+async function fill(t, side, { price, qty, fee, prefill }) {
+  const { page } = t
+  await btn(page, `+ ${side}`).click()
+  const s = page.getByRole('dialog')
+  if (prefill) t.eq(`${side} 수량 자동 채움`, await field(s, '수량').inputValue(), String(prefill))
+  await field(s, '체결가').fill(String(price))
+  await field(s, '수량').fill(String(qty))
+  if (fee !== undefined) {
+    await s.getByText('수수료·메모').click()
+    await s.getByLabel('수수료', { exact: true }).fill(String(fee))
+  }
+  await btn(s, `${side} 저장`).click()
+  return s
+}
+async function restoreSeed(t, file) {
+  await t.page.goto(t.url('#/settings'))
+  await t.page.locator('input[type=file][accept*="json"]').setInputFiles(file)
+}
+
+const JOURNEYS = {
+  async trade(t) {
+    const { page } = t
+    const s = await newPlan(t, { ticker: '042700', entry: 100000, stop: 105000, qty: 100 })
+    await btn(s, '계획 만들기').click()
+    await t.sees('손절가가 반대편이면 거부', s.getByRole('alert'), '손절가가 진입가의 반대편')
+    await field(s, '손절가').fill('95000')
+    await t.sees('계획 리스크 표시', s, '리스크 ₩500,000')
+    await btn(s, '계획 만들기').click()
+    await t.sees('계획 상태', page.locator('.trade-head'), '042700')
+
+    await fill(t, '매수', { price: 100000, qty: 50, prefill: 50 })
+    await t.sees('보유 50주', page.locator('.trade-head'), '50주')
+    const over = await fill(t, '매도', { price: 120000, qty: 51 })
+    await t.sees('보유보다 많은 매도 거부', over.getByRole('alert'), '보유 수량(50)보다')
+    await btn(over, '닫기').click()
+    await fill(t, '매수', { price: 110000, qty: 30, prefill: 30 })
+    await t.sees('이동평균 단가 103,750', page.locator('.trade-head'), '103,750')
+    await t.shot('open')
+
+    await btn(page, '손절 이동').click()
+    const stop = page.getByRole('dialog', { name: '손절 이동' })
+    await field(stop, '새 손절가').fill('100000')
+    await btn(stop, '손절 이동 저장').click()
+    await t.sees('원 손절은 그대로', page.getByRole('region', { name: '손절' }), '원 손절 95,000')
+
+    await fill(t, '매도', { price: 120000, qty: 80, prefill: 80 })
+    // (120000-100000)*50 + (120000-110000)*30 = 1,300,000 = 2.6R of 500,000
+    await t.sees('실현손익', page.locator('.trade-head'), '+₩1,300,000')
+    await t.sees('R은 원 손절 기준', page.locator('.trade-head'), '+2.6R')
+
+    const review = page.getByRole('region', { name: '복기' })
+    const save = btn(review, '복기 저장')
+    await review.locator('.check-row').first().waitFor() // .all() does not wait for the rules to load
+    for (const b of await review.locator('.check-row').getByRole('button', { name: '지킴' }).all()) await b.click()
+    await t.sees('체크리스트 전부 답함', review.locator('.grade-line'), /규칙 (\d+)\/\1 준수/)
+    t.eq('③ 청산 차트 없으면 복기 저장 불가', await save.isDisabled(), true)
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: /^③ 청산/ }).click()])
+    await chooser.setFiles(join(ROOT, 'public/icon-512.png'))
+    await t.sees('차트 기기 보관', page.locator('.chartbook'), '이 기기에 보관 중')
+    await t.until('청산 차트 있으면 저장 가능', () => save.isEnabled())
+    await save.click()
+    await t.sees('등급 A', page.locator('.trade-head').getByLabel('실행 등급 A'), 'A')
+
+    await page.reload()
+    await t.sees('새로고침 후 손익 유지', page.locator('.trade-head'), '+₩1,300,000')
+    await t.sees('새로고침 후 등급 유지', page.locator('.trade-head').getByLabel('실행 등급 A'), 'A')
+    await t.shot('done')
+    await page.goto(t.url('#/calendar'))
+    await t.until('캘린더 오늘 칸에 반영', () => page.getByRole('button', { name: /^12\/16 \+130만, 1건/ }).isVisible())
+    await t.shot('calendar')
+  },
+
+  async fees(t) {
+    // Every fill at the same price: the only result can be minus every fee paid.
+    const { page } = t
+    const s = await newPlan(t, { ticker: '005930', entry: 10000, stop: 9000, qty: 200 })
+    await btn(s, '계획 만들기').click()
+    const held = (n) => t.sees(`보유 ${n}주`, page.locator('.trade-head'), `${n}주`)
+    await fill(t, '매수', { price: 10000, qty: 100, fee: 1000 })
+    await held(100)
+    await fill(t, '매도', { price: 10000, qty: 50, fee: 0 })
+    await held(50)
+    await fill(t, '매수', { price: 10000, qty: 100, fee: 3000 })
+    await held(150)
+    await fill(t, '매도', { price: 10000, qty: 150, fee: 0 })
+    await t.sees('비용 합계', page.getByRole('region', { name: '체결' }), '비용 ₩4,000')
+    await t.sees('일부 매도 후 재매수: 손익 = 낸 수수료 전부', page.locator('.trade-head'), '−₩4,000')
+  },
+
+  async calculator(t) {
+    const { page } = t
+    await page.goto(t.url('#/calculator'))
+    const input = page.getByRole('region', { name: '입력' })
+    const out = page.getByRole('region', { name: '결과' })
+    await field(input, '심볼').fill('042700')
+    await field(input, '계좌 규모').fill('100000000')
+    await field(input, '진입가').fill('100000')
+    await field(input, '손절가').fill('101000')
+    await t.sees('반대편 손절 안내', out, '손절가가 진입가의 반대편')
+    await field(input, '손절가').fill('90000')
+    // 100,000,000 * 1.25% / 10,000 = 125 shares, 12.5% of the account (under the cap)
+    await t.sees('수량 125주', out.locator('.big-num'), '125주')
+    await t.sees('리스크 금액', out, '₩1,250,000')
+    await t.sees('피라미딩 합이 수량과 같음', out, '62 / 38 / 25')
+    await btn(out, '트레이드로 보내기').click()
+    await t.sees('저장 안내', out.getByRole('status'), '125주 계획을')
+    await t.shot('sent')
+    await out.getByRole('link', { name: '계획 보기' }).click()
+    await t.sees('트레이드 계획에 같은 수량', page.getByRole('region', { name: '계획' }), '125주')
+  },
+
+  async calendar(t) {
+    const { page } = t
+    await restoreSeed(t, t.seedFile)
+    await t.sees('복원 완료', page.getByRole('status').filter({ hasText: '복원했습니다' }), '복원했습니다')
+    await page.goto(t.url('#/calendar'))
+    await btn(page.getByRole('group', { name: '시장' }), 'KR').click()
+    for (let back = 0; back < 3; back++) {
+      if (back) await btn(page, '이전').click()
+      const month = ['2026-12', '2026-11', '2026-10'][back]
+      const want = krMonth(t.seed, month)
+      await t.sees(`${month} KR 실현손익`, page.locator('.summary-bar .stat').first(), won(want.total))
+    }
+    await t.shot('month')
+    const day = page.locator('.day-cell:not(.out)', { hasText: '건' }).first()
+    await day.click()
+    await t.until('날짜 상세에 트레이드', async () => (await page.locator('.day-trade').count()) > 0)
+    for (const [v, sel] of [['주', '.cal-body'], ['연', '.cal-body']]) {
+      await btn(page.getByRole('group', { name: '보기' }), v).click()
+      t.eq(`${v} 보기 표시`, await page.locator(sel).isVisible(), true)
+    }
+  },
+
+  async backup(t) {
+    const { page } = t
+    await page.goto(t.url('#/settings'))
+    const bad = join(RUN, 'not-a-backup.json')
+    writeFileSync(bad, '{"hello":1}')
+    await page.locator('input[type=file][accept*="json"]').setInputFiles(bad)
+    await t.until('엉뚱한 파일 거부', () => page.locator('.notice-bad').first().isVisible())
+    await restoreSeed(t, t.seedFile)
+    await t.sees('복원 완료', page.getByRole('status').filter({ hasText: '복원했습니다' }), '복원했습니다')
+    const [dl] = await Promise.all([page.waitForEvent('download'), btn(page, '전체 내보내기 (JSON)').click()])
+    const out = join(RUN, 'export.json')
+    await dl.saveAs(out)
+    const got = JSON.parse(readFileSync(out, 'utf8')).data
+    const strip = (rows) => JSON.stringify([...rows].map(({ id, position_id, price, qty, side, ts, ticker, status, original_stop, grade }) => ({ id, position_id, price, qty, side, ts, ticker, status, original_stop, grade })).sort((a, b) => (a.id < b.id ? -1 : 1)))
+    for (const e of ['Positions', 'Fills', 'Plans', 'Reviews']) t.eq(`내보낸 ${e} = 복원한 ${e} (${t.seed[e].length}건)`, strip(got[e]) === strip(t.seed[e]), true)
+  },
+
+  async layout(t) {
+    const { page } = t
+    await restoreSeed(t, t.seedFile)
+    await t.sees('복원 완료', page.getByRole('status').filter({ hasText: '복원했습니다' }), '복원했습니다')
+    const small = []
+    for (const [w, h] of [[390, 844], [1280, 800]]) {
+      await page.setViewportSize({ width: w, height: h })
+      for (const r of ['calendar', 'market', 'trades', 'calculator', 'analysis', 'notes', 'settings', `trades/${t.seed.Positions.at(-1).id}`]) {
+        await page.goto(t.url(`#/${r}`))
+        await page.waitForFunction(() => document.querySelector('.main')?.textContent.length > 30 && ![...document.querySelectorAll('.main > .empty')].some((e) => e.textContent.includes('불러오는 중')))
+        await page.waitForTimeout(250)
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        t.eq(`${w}px ${r.split('/')[0]}${r.includes('/') ? ' 상세' : ''} 가로 넘침 없음`, over <= 0, true)
+        if (w === 390) {
+          small.push(...(await page.evaluate((route) => [...document.querySelectorAll('button, select, input:not([type=checkbox]):not([type=file]), .tab-item, .icon-btn')]
+            .map((e) => ({ route, e, b: e.getBoundingClientRect() }))
+            .filter(({ b }) => b.width > 0 && b.height > 0 && b.height < 43.5)
+            .map(({ e, b }) => ({ route, height: Math.round(b.height), cls: e.className || e.tagName, text: (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 24) })), r.split('/')[0])))
+        }
+        await t.shot(`${w}-${r.split('/').length > 1 ? 'trade-detail' : r}`)
+      }
+    }
+    writeFileSync(join(RUN, 'small-targets.json'), JSON.stringify(small, null, 1))
+    t.note(`44px보다 낮은 터치 영역 후보 ${small.length}개 (small-targets.json, 판정 아님)`)
+  },
+}
+
+/** Independent of src/: moving-average cost by hand from the raw seed fills (seed fees are 0). */
+function krMonth(seed, month) {
+  let total = 0
+  for (const p of seed.Positions.filter((x) => x.market === 'KR')) {
+    let held = 0, cost = 0
+    for (const f of seed.Fills.filter((x) => x.position_id === p.id).sort((a, b) => (a.ts < b.ts ? -1 : 1))) {
+      if (f.side === 'buy') { held += f.qty; cost += f.price * f.qty; continue }
+      const avg = cost / held
+      const kst = new Date(Date.parse(f.ts) + 9 * 3600e3).toISOString().slice(0, 7)
+      if (kst === month) total += (f.price - avg) * f.qty
+      held -= f.qty; cost -= avg * f.qty
+    }
+  }
+  return { total }
+}
+
+// ---------- runner ----------
+const names = wanted.length === 0 || wanted[0] === 'all' ? Object.keys(JOURNEYS) : wanted
+const unknown = names.filter((n) => n !== 'doctor' && !JOURNEYS[n])
+if (unknown.length) {
+  console.error(`모르는 이름: ${unknown.join(', ')}. 가능: doctor, all, ${Object.keys(JOURNEYS).join(', ')}`)
+  process.exit(2)
+}
+const { chromium } = loadPlaywright()
+if (!existsSync(join(ROOT, 'node_modules'))) { console.error('먼저 npm ci'); process.exit(2) }
+mkdirSync(RUN, { recursive: true })
+if (!noBuild) {
+  const b = spawnSync('npm run build', { cwd: ROOT, shell: true, encoding: 'utf8' })
+  if (b.status) { console.error(b.stdout + b.stderr); process.exit(2) }
+}
+const vite = await import(pathToFileURL(join(ROOT, 'node_modules/vite/dist/node/index.js')))
+const server = await vite.preview({ root: ROOT, logLevel: 'error', preview: { host: '127.0.0.1', port: 0 } })
+const base = `http://127.0.0.1:${server.httpServer.address().port}/Trading-Journal/`
+const seedRun = spawnSync(process.execPath, ['--no-warnings', 'scripts/seed.ts', '150', NOW.slice(0, 10)], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 })
+const seedFile = join(RUN, 'seed.json')
+writeFileSync(seedFile, seedRun.stdout)
+const seed = JSON.parse(seedRun.stdout).data
+const browser = await chromium.launch()
+const report = []
+
+for (const name of names) {
+  const ctx = await browser.newContext({ locale: 'ko-KR', timezoneId: 'Asia/Seoul', viewport: { width: 1280, height: 900 }, serviceWorkers: 'block', acceptDownloads: true })
+  const checks = [], errors = [], blocked = new Set()
+  await ctx.route((u) => u.hostname !== '127.0.0.1', (r) => { blocked.add(new URL(r.request().url()).hostname); return r.abort() })
+  await ctx.tracing.start({ screenshots: true, snapshots: true })
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(8000)
+  await page.clock.install({ time: new Date(NOW) })
+  page.on('dialog', (d) => d.accept())
+  page.on('pageerror', (e) => errors.push(String(e)))
+  page.on('console', (m) => m.type() === 'error' && !/ERR_FAILED|Failed to load resource/.test(m.text()) && errors.push(m.text()))
+  const add = (what, ok, detail = '') => { checks.push({ what, ok, detail }); console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ` — ${detail}`}`) }
+  const t = {
+    page, seed, seedFile,
+    url: (hash) => base + hash,
+    eq: (what, got, want) => add(what, got === want, `기대 ${want}, 실제 ${got}`),
+    note: (s) => console.log(`  note ${s}`),
+    shot: (s) => page.screenshot({ path: join(RUN, `${name}-${s}.png`) }),
+    async sees(what, loc, text) {
+      try { await loc.filter({ hasText: text }).first().waitFor({ timeout: 6000 }); add(what, true) }
+      catch { add(what, false, `"${text}" 없음. 화면: ${(await loc.first().innerText({ timeout: 500 }).catch(() => '(요소 없음)')).replace(/\s+/g, ' ').slice(0, 200)}`) }
+    },
+    async until(what, fn) {
+      const end = Date.now() + 6000
+      while (Date.now() < end) { if (await fn().catch(() => false)) return add(what, true); await new Promise((r) => setTimeout(r, 100)) }
+      add(what, false, '6초 안에 되지 않음')
+    },
+  }
+  console.log(`\n${name}`)
+  try {
+    if (name === 'doctor') {
+      await page.goto(t.url('#/calendar'))
+      await t.until('앱이 쓸 수 있는 상태', () => page.locator('.summary-bar').isVisible())
+      t.eq('빈 프로필, 백엔드 미연결', await page.locator('.sync-badge').first().innerText().then((s) => /동기화됨/.test(s)), false)
+    } else await JOURNEYS[name](t)
+  } catch (e) { add('끝까지 진행', false, String(e).split('\n').slice(0, 3).join(' ')) }
+  add('화면 오류 없음', errors.length === 0, errors.join(' | ').slice(0, 400))
+  await t.shot('end').catch(() => {})
+  await ctx.tracing.stop({ path: join(RUN, `${name}-trace.zip`) })
+  await ctx.close()
+  report.push({ name, ok: checks.every((c) => c.ok), checks, blocked: [...blocked] })
+}
+await browser.close()
+await server.close()
+writeFileSync(join(RUN, 'report.json'), JSON.stringify(report, null, 1))
+console.log(`\n${report.map((r) => `${r.ok ? 'PASS' : 'FAIL'} ${r.name} (${r.checks.filter((c) => c.ok).length}/${r.checks.length})`).join('\n')}\n증거: ${RUN}`)
+process.exit(report.every((r) => r.ok) ? 0 : 1)
