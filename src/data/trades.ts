@@ -105,14 +105,17 @@ function bundleOf(position: Position, c: Children): TradeBundle {
 
 export async function loadTrade(repo: LocalRepo, positionId: string): Promise<TradeBundle | null> {
   const position = await repo.get('Positions', positionId)
-  if (!position || position.deleted) return null
+  return !position || position.deleted ? null : bundleById(repo, position)
+}
+
+async function bundleById(repo: LocalRepo, position: Position): Promise<TradeBundle> {
   const [plans, fills, stops, reviews, tags, charts] = await Promise.all([
-    repo.listByPosition('Plans', positionId),
-    repo.listByPosition('Fills', positionId),
-    repo.listByPosition('StopHistory', positionId),
-    repo.listByPosition('Reviews', positionId),
-    repo.listByPosition('PositionTags', positionId),
-    repo.listByPosition('ChartImages', positionId),
+    repo.listByPosition('Plans', position.id),
+    repo.listByPosition('Fills', position.id),
+    repo.listByPosition('StopHistory', position.id),
+    repo.listByPosition('Reviews', position.id),
+    repo.listByPosition('PositionTags', position.id),
+    repo.listByPosition('ChartImages', position.id),
   ])
   return bundleOf(position, { plans, fills, stops, reviews, tags, charts })
 }
@@ -152,6 +155,30 @@ async function readAllTrades(repo: LocalRepo): Promise<TradeBundle[]> {
   add('tags', tags)
   add('charts', charts)
   return positions.map((p) => bundleOf(p, groups.get(p.id)!))
+}
+
+// ---------- deleting ----------
+
+/**
+ * Deletes trades by marking only the position row. Fills, review, tags and
+ * charts stay as they are: every read starts from live positions, so they drop
+ * out with it, no Drive picture is trashed, and restoring brings it all back.
+ */
+export async function deleteTrades(repo: LocalRepo, positionIds: string[]): Promise<void> {
+  for (const id of positionIds) await repo.remove('Positions', id)
+}
+
+export async function restoreTrades(repo: LocalRepo, positionIds: string[]): Promise<void> {
+  for (const id of positionIds) {
+    const p = await repo.get('Positions', id)
+    if (p?.deleted) await repo.put('Positions', { id, deleted: false })
+  }
+}
+
+/** Deleted trades with their records, newest deletion first. */
+export async function loadDeletedTrades(repo: LocalRepo): Promise<TradeBundle[]> {
+  const gone = (await repo.list('Positions', { includeDeleted: true })).filter((p) => p.deleted).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))
+  return Promise.all(gone.map((p) => bundleById(repo, p)))
 }
 
 export const SLOT_ORDER: Record<ChartImage['slot'], number> = { setup: 0, entry: 1, exit: 2, post: 3, free: 4 }

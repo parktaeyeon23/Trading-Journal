@@ -3,11 +3,15 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { gradeExecution } from '../../src/core/grade'
 import { autoChecks, BUILTIN_CHECKS } from '../../src/core/trade'
 import { openAppDb } from '../../src/data/db'
+import { openRiskItems } from '../../src/data/queries'
 import { LocalRepo } from '../../src/data/repo'
 import {
   addFill,
   createPlannedTrade,
   createUnplannedTrade,
+  deleteTrades,
+  loadDeletedTrades,
+  restoreTrades,
   DONT_RULES,
   ensureDefaults,
   loadAllTrades,
@@ -247,5 +251,50 @@ describe('shared reads', () => {
     await repo.remove('MarketCache', 'KR:042700|2026-10-02')
     await repo.put('MarketCache', bar('KR:042700', '2026-10-03'))
     expect((await repo.listSymbol('KR:042700')).map((b) => b.date)).toEqual(['2026-10-01', '2026-10-03'])
+  })
+})
+
+describe('deleting trades', () => {
+  it('takes the trade out of every read, keeps its records, and restores it whole', async () => {
+    const p = await crdoPlan()
+    await addFill(repo, p.id, { ts: ts('2'), side: 'buy', price: 72.55, qty: 81 })
+    await addFill(repo, p.id, { ts: ts('3'), side: 'sell', price: 75, qty: 81 })
+    await repo.put('ChartImages', { position_id: p.id, slot: 'exit', file_id: 'drive-1' })
+    const keep = await crdoPlan()
+    const before = (await loadTrade(repo, p.id))!
+
+    await deleteTrades(repo, [p.id])
+    expect(await loadTrade(repo, p.id)).toBeNull()
+    expect((await loadAllTrades(repo)).map((t) => t.position.id)).toEqual([keep.id])
+    const gone = await loadDeletedTrades(repo)
+    expect(gone.map((t) => t.position.id)).toEqual([p.id])
+    expect(gone[0].fills).toHaveLength(2)
+    // The server trashes a Drive picture when its ChartImages row is deleted, so that row must stay live.
+    expect(await repo.listByPosition('ChartImages', p.id)).toHaveLength(1)
+
+    await restoreTrades(repo, [p.id])
+    const { position, ...rest } = (await loadTrade(repo, p.id))!
+    const { position: was, ...restBefore } = before
+    expect(rest).toEqual(restBefore)
+    expect(position).toEqual({ ...was, updated_at: position.updated_at })
+    expect(await loadDeletedTrades(repo)).toEqual([])
+  })
+
+  it('leaves an open trade out of open risk and queues the change for sync', async () => {
+    const p = await crdoPlan()
+    await addFill(repo, p.id, { ts: ts('2'), side: 'buy', price: 72.55, qty: 81 })
+    const accounts = { KR: 0, US: 50_000 }
+    expect(await openRiskItems(repo, accounts)).toHaveLength(1)
+    await deleteTrades(repo, [p.id])
+    expect(await openRiskItems(repo, accounts)).toHaveLength(0)
+    const last = (await repo.pendingEntries()).at(-1)!
+    expect([last.entity, last.id, last.row.deleted]).toEqual(['Positions', p.id, true])
+  })
+
+  it('ignores trades that are already deleted, live or unknown', async () => {
+    const p = await crdoPlan()
+    await restoreTrades(repo, [p.id, 'nope'])
+    await deleteTrades(repo, [p.id, p.id, 'nope'])
+    expect(await loadDeletedTrades(repo)).toHaveLength(1)
   })
 })

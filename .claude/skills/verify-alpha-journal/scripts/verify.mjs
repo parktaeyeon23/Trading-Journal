@@ -123,6 +123,68 @@ const JOURNEYS = {
     await t.shot('calendar')
   },
 
+  async delete(t) {
+    const { page } = t
+    const row = (name) => page.locator('.trade-row, .trade-card').filter({ hasText: name })
+    const deleted = page.locator('.deleted-trades')
+    for (const ticker of ['111111', '222222']) {
+      const s = await newPlan(t, { ticker, entry: 10000, stop: 9000, qty: 100 })
+      await btn(s, '계획 만들기').click()
+      await t.sees(`${ticker} 계획 저장`, page.locator('.trade-head'), ticker)
+    }
+    const s = await newPlan(t, { ticker: '333333', entry: 10000, stop: 9000, qty: 100 })
+    await btn(s, '계획 만들기').click()
+    await fill(t, '매수', { price: 10000, qty: 50 })
+    await t.sees('보유 50주', page.locator('.trade-head'), '50주')
+    await fill(t, '매도', { price: 12000, qty: 50 })
+    await t.sees('실현 +100,000', page.locator('.trade-head'), '+₩100,000')
+
+    await btn(page, '이 트레이드 삭제').click()
+    const sheet = page.getByRole('dialog')
+    await t.sees('빠지는 손익 안내', sheet, '체결 2건, 실현손익 +₩100,000')
+    await btn(sheet, '취소').click()
+    await t.sees('취소하면 그대로', page.locator('.trade-head'), '333333')
+    await btn(page, '이 트레이드 삭제').click()
+    await t.shot('confirm')
+    await btn(sheet, '삭제').click()
+    await t.until('목록에서 사라짐', async () => (await row('111111').count()) === 1 && (await row('333333').count()) === 0)
+    await page.goto(t.url('#/calendar'))
+    await t.sees('캘린더 손익에서 빠짐', page.getByRole('heading', { level: 1 }), '12월 청산이 없다')
+    await btn(page, '실행 취소').click()
+    await t.sees('다른 화면에서 실행 취소', page.locator('.story-exact'), '+₩100,000')
+
+    await page.goto(t.url('#/trades'))
+    await btn(page, '선택').click()
+    await page.getByRole('checkbox', { name: '111111 선택' }).check()
+    await row('222222').click()
+    await t.sees('2건 선택', page.locator('.select-bar'), '2건 선택')
+    await t.shot('select')
+    await btn(page.locator('.select-bar'), '삭제').click()
+    await t.sees('계획은 손익 영향 없음', sheet, '체결이 없는 계획입니다')
+    await btn(sheet, '삭제').click()
+    await t.until('두 계획만 사라짐', async () => (await row('111111').count()) + (await row('222222').count()) === 0 && (await row('333333').count()) === 1)
+    await page.reload()
+    await t.sees('새로고침 후에도 삭제 유지', deleted, '삭제한 트레이드 2')
+    await deleted.locator('summary').click()
+    await btn(page, '111111 복구').click()
+    await t.until('나중에 복구', async () => (await row('111111').count()) === 1)
+    await t.shot('restored')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await btn(page, '선택').click()
+    await row('111111').click()
+    await t.shot('phone-select')
+    await t.until('폰: 선택 줄이 탭 위에 보임', async () => {
+      const a = await page.locator('.select-bar').boundingBox()
+      const b = await page.locator('.tabbar').boundingBox()
+      return a.y + a.height <= b.y && a.y > 0
+    })
+    await btn(page.locator('.select-bar'), '삭제').click()
+    await btn(sheet, '삭제').click()
+    await t.sees('폰: 삭제', page.locator('.undo-toast'), '111111 삭제했습니다')
+    await btn(page, '실행 취소').click()
+    await t.until('폰: 실행 취소', async () => (await row('111111').count()) === 1)
+  },
+
   async fees(t) {
     // Every fill at the same price: the only result can be minus every fee paid.
     const { page } = t

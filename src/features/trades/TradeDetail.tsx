@@ -6,16 +6,17 @@ import { Chartbook } from '../chartbook/Chartbook'
 import { loadTrade, TRADE_ENTITIES } from '../../data/trades'
 import type { Fill, StopChange } from '../../data/types'
 import { PencilIcon } from '../../ui/icons'
-import { hrefFor } from '../../ui/routes'
+import { hrefFor, navigate } from '../../ui/routes'
 import { GradeBadge, PnlText } from '../../ui/TradeBits'
 import { currencyOf, shortDateTime, STATUS_LABEL } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
+import { DeleteSheet } from './DeleteSheet'
 import { FillSheet } from './FillSheet'
 import { PlanSheet } from './PlanSheet'
 import { ReviewForm } from './ReviewForm'
 import { StopSheet } from './StopSheet'
 
-type Open = null | { kind: 'plan' } | { kind: 'fill'; side: 'buy' | 'sell'; fill?: Fill } | { kind: 'stop'; move?: StopChange }
+type Open = null | { kind: 'plan' } | { kind: 'fill'; side: 'buy' | 'sell'; fill?: Fill } | { kind: 'stop'; move?: StopChange } | { kind: 'delete' }
 
 export function TradeDetail({ id }: { id: string }) {
   const trade = useRepoQuery((r) => loadTrade(r, id), [id], { on: TRADE_ENTITIES })
@@ -244,6 +245,14 @@ export function TradeDetail({ id }: { id: string }) {
         </div>
       </div>
 
+      <div className="delete-zone">
+        <p className="help">잘못 입력했거나 실행하지 않은 트레이드는 삭제할 수 있습니다. 나중에 복구할 수 있습니다.</p>
+        <button type="button" className="btn btn-secondary danger-outline" onClick={() => setOpen({ kind: 'delete' })}>
+          이 트레이드 삭제
+        </button>
+      </div>
+
+      {open?.kind === 'delete' && <DeleteSheet trades={[trade]} onClose={close} onDeleted={() => navigate('trades')} />}
       {open?.kind === 'plan' && <PlanSheet trade={trade} onClose={close} />}
       {open?.kind === 'fill' && <FillSheet key={open.fill?.id ?? open.side} trade={trade} side={open.side} fill={open.fill} onClose={close} />}
       {open?.kind === 'stop' && <StopSheet key={open.move?.id ?? 'new'} trade={trade} move={open.move} onClose={close} />}

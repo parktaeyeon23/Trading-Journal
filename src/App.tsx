@@ -3,6 +3,7 @@ import { tradeEvents } from './core/calendar'
 import { riskState } from './core/goals'
 import { readGoals } from './data/goals'
 import { RiskBanner } from './features/goals/RiskBanner'
+import { UndoToast } from './features/trades/UndoToast'
 import { RiskContext, type RiskInfo } from './features/goals/risk'
 import { useData } from './data/dataStore'
 import { loadAllTrades, TRADE_ENTITIES } from './data/trades'
@@ -100,6 +101,7 @@ export default function App() {
           <p className="empty">불러오는 중…</p>
         )}
         <UpdateBanner />
+        <UndoToast />
       </Shell>
     </RiskContext.Provider>
   )

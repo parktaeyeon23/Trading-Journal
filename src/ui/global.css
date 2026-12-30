@@ -1021,6 +1021,68 @@ a.btn-primary:hover {
   gap: 2px;
 }
 
+/* Selecting and deleting trades */
+.btn-danger {
+  background: var(--alert-text);
+  color: var(--on-brand);
+}
+.btn-on-ink {
+  background: transparent;
+  border: 2px solid var(--on-brand-muted);
+  color: var(--on-brand);
+}
+.pick-box {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  align-self: center;
+}
+.picking {
+  cursor: pointer;
+}
+.trade-row.picked,
+.trade-card.picked {
+  background: var(--surface-sunken);
+}
+.select-bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 10px 18px;
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.select-bar b {
+  margin-right: auto;
+}
+.deleted-trades .log {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.delete-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-strong);
+}
+.update-banner.undo-toast {
+  z-index: 71;
+  background: var(--brand);
+  color: var(--on-brand);
+}
+@media (max-width: 899px) {
+  .select-bar {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px);
+  }
+}
+
 /* ---------- Trade detail ---------- */
 .trade-head {
   display: flex;

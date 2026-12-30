@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { formatPrice } from '../../core/format'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import { Gallery } from '../chartbook/Gallery'
@@ -7,10 +7,12 @@ import { todayKst } from '../calendar/calText'
 import type { PositionStatus } from '../../data/types'
 import { GradeBadge, PnlText } from '../../ui/TradeBits'
 import { hrefFor } from '../../ui/routes'
-import { currencyOf, shortDateTime } from '../../ui/tradeText'
+import { currencyOf, shortDateTime, tradeName } from '../../ui/tradeText'
 import { useMedia } from '../../ui/useMedia'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { useRoute } from '../../ui/useRoute'
+import { DeletedTrades } from './DeletedTrades'
+import { DeleteSheet } from './DeleteSheet'
 import { FillSheet } from './FillSheet'
 import { PlanSheet } from './PlanSheet'
 import { TradeDetail } from './TradeDetail'
@@ -42,10 +44,11 @@ export function TradesScreen() {
 
 function TradeList() {
   const trades = useRepoQuery((r) => loadAllTrades(r), [], { on: TRADE_ENTITIES })
-  const [sheet, setSheet] = useState<null | 'plan' | 'fill'>(null)
+  const [sheet, setSheet] = useState<null | 'plan' | 'fill' | 'delete'>(null)
   const [doneShown, setDoneShown] = useState(DONE_PAGE)
   const [view, setViewState] = useState<View>(savedView)
   const setView = (v: View) => {
+    setSelection(null)
     setViewState(v)
     try {
       localStorage.setItem(VIEW_KEY, v)
@@ -54,11 +57,27 @@ function TradeList() {
     }
   }
 
+  // null = not selecting. Ids that vanish meanwhile (deleted on another device) simply drop out of `picked`.
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null)
+  const picked = (trades ?? []).filter((t) => selection?.has(t.position.id))
+  const setPicked = (ids: string[], on: boolean) =>
+    setSelection((cur) => {
+      const next = new Set(cur)
+      for (const id of ids) {
+        if (on) next.add(id)
+        else next.delete(id)
+      }
+      return next
+    })
+  const pickOf = (t: TradeBundle): Pick | undefined => (selection ? { on: selection.has(t.position.id), set: (on) => setPicked([t.position.id], on) } : undefined)
+
   const wide = useMedia('(min-width: 900px)')
   const byStatus = (s: PositionStatus) =>
     (trades ?? [])
       .filter((t) => t.position.status === s)
       .sort((a, b) => (sortKey(a) < sortKey(b) ? 1 : -1))
+
+  const allOn = (list: TradeBundle[]) => list.every((t) => selection?.has(t.position.id))
 
   return (
     <>
@@ -72,6 +91,11 @@ function TradeList() {
             갤러리
           </button>
         </div>
+        {view === 'list' && !!trades?.length && (
+          <button type="button" className="btn btn-secondary" aria-pressed={!!selection} onClick={() => setSelection(selection ? null : new Set())}>
+            {selection ? '선택 끝내기' : '선택'}
+          </button>
+        )}
         <div className="row wrap push-right">
           <button type="button" className="btn btn-secondary" onClick={() => setSheet('fill')}>
             체결부터 입력
@@ -99,9 +123,16 @@ function TradeList() {
           const shown = status === 'done' ? list.slice(0, doneShown) : list
           return (
             <section key={status} aria-labelledby={`sec-${status}`} className="stack-tight">
-              <h2 id={`sec-${status}`} className="list-title">
-                {title} <span className={status === 'review_pending' ? 'count-alert' : 'faint'}>{list.length}</span>
-              </h2>
+              <div className="row">
+                <h2 id={`sec-${status}`} className="list-title">
+                  {title} <span className={status === 'review_pending' ? 'count-alert' : 'faint'}>{list.length}</span>
+                </h2>
+                {selection && (
+                  <button type="button" className="btn btn-secondary btn-small push-right" aria-label={`${title} ${allOn(shown) ? '선택 해제' : '모두 선택'}`} onClick={() => setPicked(shown.map((t) => t.position.id), !allOn(shown))}>
+                    {allOn(shown) ? '선택 해제' : `보이는 ${shown.length}건 선택`}
+                  </button>
+                )}
+              </div>
               {wide ? (
                 <div className="trade-table" role="table" aria-labelledby={`sec-${status}`}>
                   <div className="trade-row trade-row-head" role="row">
@@ -112,13 +143,13 @@ function TradeList() {
                     ))}
                   </div>
                   {shown.map((t) => (
-                    <TradeRow key={t.position.id} t={t} />
+                    <TradeRow key={t.position.id} t={t} pick={pickOf(t)} />
                   ))}
                 </div>
               ) : (
                 <div className="trade-list">
                   {shown.map((t) => (
-                    <TradeCard key={t.position.id} t={t} />
+                    <TradeCard key={t.position.id} t={t} pick={pickOf(t)} />
                   ))}
                 </div>
               )}
@@ -132,6 +163,30 @@ function TradeList() {
         })
       )}
 
+      {view === 'list' && <DeletedTrades />}
+
+      {selection && (
+        <div className="select-bar" role="region" aria-label="선택한 트레이드">
+          <b role="status">{picked.length}건 선택</b>
+          <button type="button" className="btn btn-on-ink" onClick={() => setSelection(null)}>
+            취소
+          </button>
+          <button type="button" className="btn btn-danger" disabled={!picked.length} onClick={() => setSheet('delete')}>
+            삭제
+          </button>
+        </div>
+      )}
+
+      {sheet === 'delete' && (
+        <DeleteSheet
+          trades={picked}
+          onClose={() => setSheet(null)}
+          onDeleted={() => {
+            setSheet(null)
+            setSelection(null)
+          }}
+        />
+      )}
       {sheet === 'plan' && <PlanSheet onClose={() => setSheet(null)} />}
       {sheet === 'fill' && <FillSheet onClose={() => setSheet(null)} />}
     </>
@@ -146,7 +201,33 @@ const COLUMNS: Record<PositionStatus, string[]> = {
   done: ['종목', '셋업', '', '규칙', '청산', '등급', 'R', '손익'],
 }
 
-function TradeRow({ t }: { t: TradeBundle }) {
+/** Set while selecting: the row toggles instead of opening. */
+interface Pick {
+  on: boolean
+  set: (on: boolean) => void
+}
+
+/** A list entry: a link to the trade, or a checkbox label while selecting. */
+function Entry({ t, pick, className, role, children }: { t: TradeBundle; pick?: Pick; className: string; role?: string; children: ReactNode }) {
+  if (!pick)
+    return (
+      <a className={className} role={role} href={hrefFor('trades', t.position.id)}>
+        {children}
+      </a>
+    )
+  return (
+    <label className={`${className} picking${pick.on ? ' picked' : ''}`} role={role}>
+      {children}
+    </label>
+  )
+}
+
+function PickBox({ t, pick }: { t: TradeBundle; pick?: Pick }) {
+  if (!pick) return null
+  return <input type="checkbox" className="pick-box" checked={pick.on} onChange={(e) => pick.set(e.target.checked)} aria-label={`${tradeName(t.position)} 선택`} />
+}
+
+function TradeRow({ t, pick }: { t: TradeBundle; pick?: Pick }) {
   const p = t.position
   const s = t.summary
   const currency = currencyOf(p.market)
@@ -158,8 +239,9 @@ function TradeRow({ t }: { t: TradeBundle }) {
   const price = (n: number | null | undefined) => (n ? formatPrice(n, currency) : '—')
 
   return (
-    <a className="trade-row" role="row" href={hrefFor('trades', p.id)}>
+    <Entry t={t} pick={pick} className="trade-row" role="row">
       <span className="tr-ticker" role="cell">
+        <PickBox t={t} pick={pick} />
         <b>{p.ticker}</b>
         <span className="faint small">
           {p.market} · {p.direction === 'long' ? '롱' : '숏'}
@@ -191,7 +273,7 @@ function TradeRow({ t }: { t: TradeBundle }) {
       <span className="tr-num" role="cell">
         {closed && <PnlText value={s.pnl.realizedNet} kind="money" currency={currency} />}
       </span>
-    </a>
+    </Entry>
   )
 }
 
@@ -200,7 +282,7 @@ function sortKey(t: TradeBundle): string {
   return t.fills.at(-1)?.ts ?? t.position.updated_at
 }
 
-function TradeCard({ t }: { t: TradeBundle }) {
+function TradeCard({ t, pick }: { t: TradeBundle; pick?: Pick }) {
   const p = t.position
   const s = t.summary
   const currency = currencyOf(p.market)
@@ -210,7 +292,8 @@ function TradeCard({ t }: { t: TradeBundle }) {
   const postDays = postChartDays(t, todayKst())
 
   return (
-    <a className="trade-card" href={hrefFor('trades', p.id)}>
+    <Entry t={t} pick={pick} className="trade-card">
+      <PickBox t={t} pick={pick} />
       <div className="trade-card-main">
         <div className="row wrap tight">
           <b className="trade-card-ticker">{p.ticker}</b>
@@ -246,6 +329,6 @@ function TradeCard({ t }: { t: TradeBundle }) {
           </>
         )}
       </div>
-    </a>
+    </Entry>
   )
 }
