@@ -1,32 +1,35 @@
-/* ALPHA JOURNAL design tokens. Look: Astryx "matcha" theme (Meta, MIT) adapted — see tokens below.
-   Accent is dark olive (fills) and green text; P&L uses KR convention: profit red, loss blue. */
+/* ALPHA JOURNAL design tokens. Look: financial infographic — ink black, cool paper, one yellow accent,
+   square edges, heavy headlines. P&L uses KR convention: profit red, loss blue. */
 :root {
-  /* Palette: Astryx "matcha" theme (github.com/meta/astryx, MIT) — tea-green neutrals,
-     cream page, white cards, dark olive accent. Adapted: KR P&L red/blue and fonts kept. */
-  --bg: #f0f0e0;
+  --bg: #f3f4f2;
   --surface: #ffffff;
-  --surface-muted: #f5f5ea;
-  --surface-sunken: #e8ebd6;
-  --border: #dce3ce;
-  --border-strong: #b7c29e;
-  --divider: #ebeedf;
+  --surface-muted: #eceeea;
+  --surface-sunken: #e2e4df;
+  --border: #d3d6d0;
+  --border-strong: #a9ada6;
+  --divider: #dfe1dc;
 
-  --text: #3e481d;
-  --text-secondary: #5a6b2a;
-  --text-nav: #4a5624;
-  /* 4.5:1 on surface and surface-muted (WCAG AA for small text). */
-  --text-faint: #626f3d;
+  --text: #17181c;
+  --text-secondary: #4d5056;
+  --text-nav: #33363b;
+  /* 4.5:1 on surface, bg and surface-muted (WCAG AA for small text). */
+  --text-faint: #5c6065;
 
-  /* Accent fills (buttons, selected states) are dark olive; green text for links and active labels. */
-  --brand: #3e481d;
-  --brand-hover: #2c3413;
-  --brand-text: #356b00;
-  --brand-tint: #e6ebd3;
-  --brand-tint-border: #b7c29e;
+  /* Ink: filled buttons, selected states, navigation. */
+  --brand: #17181c;
+  --brand-hover: #33363b;
+  --brand-text: #17181c;
+  --brand-tint: #e2e4df;
+  --brand-tint-border: #a9ada6;
   --on-brand: #ffffff;
-  /* Tea Gold: highlights only (today, focus accents). */
-  --gold: #f2c000;
-  --gold-text: #836700;
+  --on-brand-muted: #d9dbd7;
+  /* Sync dot on ink. */
+  --sync-good: #4cc277;
+  --sync-bad: #ff6b5e;
+  /* Yellow: current tab, the highlighted words, today, the one trade that matters. Never P&L. */
+  --gold: #ffc20e;
+  --gold-text: #7a5a00;
+  --on-gold: #17181c;
 
   --profit: #c8102e;
   --loss: #1d4ed8;
@@ -39,14 +42,14 @@
 
   --warn-bg: #fcf2cc;
   --warn-border: #f2d77a;
-  --warn-text: #836700;
+  --warn-text: #7a5a00;
   --alert-bg: #fdecec;
   --alert-text: #b42318;
-  --success-bg: #eaf2dc;
-  --success-text: #356b00;
+  --success-bg: #e1efe6;
+  --success-text: #1c6638;
 
   /* 마켓 컨디션 매매 허가 등급 (손익 빨강·파랑과 겹치지 않게). */
-  --grade-attack: var(--brand-text);
+  --grade-attack: var(--success-text);
   --grade-select: var(--vwap);
   --grade-defend: var(--gold-text);
   --grade-wait: var(--text-faint);
@@ -54,42 +57,45 @@
   /* Indicator lines on automatic charts (never brand or P&L red/blue). */
   --ma-10: #d97706;
   --ma-21: #7c3aed;
-  --ma-200: #5a6440;
+  --ma-200: #5c6065;
   --vwap: #0e7490;
 
   /* Fullscreen chart viewer: always dark so charts read the same in any theme. */
-  --viewer-bg: #12140e;
-  --viewer-text: #f0f0e0;
+  --viewer-bg: #17181c;
+  --viewer-text: #f3f4f2;
   --viewer-control: rgba(255, 255, 255, 0.14);
 
   --font-sans: 'IBM Plex Sans KR', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  /* Headlines, and large figures (Korean units fall back to the headline face). */
+  --font-display: 'Noto Sans KR', 'IBM Plex Sans KR', system-ui, sans-serif;
+  --font-figure: 'Barlow Condensed', 'Noto Sans KR', 'IBM Plex Sans KR', sans-serif;
 
-  /* Astryx state layers: hover / pressed tint drawn over any fill. */
-  --overlay-hover: rgba(62, 72, 29, 0.05);
-  --overlay-pressed: rgba(62, 72, 29, 0.1);
-  --fill-neutral: rgba(62, 72, 29, 0.06);
-  --backdrop: rgba(62, 72, 29, 0.42);
+  /* State layers: hover / pressed tint drawn over any fill. */
+  --overlay-hover: rgba(23, 24, 28, 0.05);
+  --overlay-pressed: rgba(23, 24, 28, 0.1);
+  --fill-neutral: rgba(23, 24, 28, 0.06);
+  --backdrop: rgba(23, 24, 28, 0.42);
 
-  /* Astryx elevation: two soft olive-tinted layers. */
-  --shadow-low: 0 2px 4px rgba(62, 72, 29, 0.05), 0 4px 8px rgba(62, 72, 29, 0.1);
-  --shadow-med: 0 2px 4px rgba(62, 72, 29, 0.05), 0 4px 12px rgba(62, 72, 29, 0.1);
-  --shadow-high: 0 4px 6px rgba(62, 72, 29, 0.1), 0 12px 24px rgba(62, 72, 29, 0.15);
+  /* Flat page; only things that float above it cast a shadow. */
+  --shadow-low: none;
+  --shadow-med: 0 2px 10px rgba(23, 24, 28, 0.14);
+  --shadow-high: 0 10px 30px rgba(23, 24, 28, 0.24);
   --shadow-lg: var(--shadow-high);
-  --ring: 0 0 0 3px rgba(62, 72, 29, 0.16);
+  --ring: 0 0 0 3px rgba(23, 24, 28, 0.16);
 
-  /* Astryx radius ladder: inner 6 · element 12 · container 18 · sheet 28 · full. */
-  --radius-sm: 6px;
-  --radius: 12px;
-  --radius-lg: 18px;
-  --radius-xl: 28px;
-  --radius-full: 999px;
+  /* Square edges everywhere. */
+  --radius-sm: 0;
+  --radius: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-full: 0;
 
   --dur-fast: 125ms;
   --dur-med: 300ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
-  --sidebar-w: 232px;
+  --sidebar-w: 212px;
   --tabbar-h: 64px;
   --touch: 44px;
 }
@@ -110,6 +116,7 @@
   --brand: #34c26f;
   --brand-hover: #5fd68f;
   --brand-tint: #15301f;
+  --on-brand-muted: #0b1a12;
   --brand-tint-border: #2d6a44;
   --on-brand: #0b1a12;
   --profit: #ff5c6c;

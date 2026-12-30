@@ -172,9 +172,12 @@ const JOURNEYS = {
       if (back) await btn(page, '이전').click()
       const month = ['2026-12', '2026-11', '2026-10'][back]
       const want = krMonth(t.seed, month)
-      await t.sees(`${month} KR 실현손익`, page.locator('.summary-bar .stat').first(), won(want.total))
+      await t.sees(`${month} KR 실현손익`, page.locator('.story-exact'), won(want.total))
     }
     await t.shot('month')
+    await btn(page, '오늘').click()
+    await t.sees('12월 한 줄 결론', page.getByRole('heading', { level: 1 }), '하루가 12월을 뒤집었다')
+    await t.sees('결론의 근거', page.locator('.story-detail'), '12/14까지')
     const day = page.locator('.day-cell:not(.out)', { hasText: '건' }).first()
     await day.click()
     await t.until('날짜 상세에 트레이드', async () => (await page.locator('.day-trade').count()) > 0)
@@ -182,6 +185,37 @@ const JOURNEYS = {
       await btn(page.getByRole('group', { name: '보기' }), v).click()
       t.eq(`${v} 보기 표시`, await page.locator(sel).isVisible(), true)
     }
+  },
+
+  async analysis(t) {
+    const { page } = t
+    const q = quarter(t.seed)
+    await restoreSeed(t, t.seedFile)
+    await t.sees('복원 완료', page.getByRole('status').filter({ hasText: '복원했습니다' }), '복원했습니다')
+    await page.goto(t.url('#/analysis'))
+    await btn(page.getByRole('group', { name: '기간' }), '분기').click()
+    const r1 = (n) => `${Math.abs(n) < 0.05 ? '' : n > 0 ? '+' : '−'}${Math.abs(n).toFixed(1)}R`
+    await t.sees(`4분기 청산 ${q.n}건`, page.locator('.page-kicker'), `2026년 4분기, 청산 ${q.n}건`)
+    await t.sees('큰 숫자 = 시드에서 따로 계산한 R 합계', page.locator('.story-figure'), r1(q.win + q.loss))
+    await t.sees('이긴 합계', page.locator('.side-win'), r1(q.win))
+    await t.sees('진 합계', page.locator('.side-loss'), r1(q.loss))
+    for (const [setup, want] of q.setups) await t.sees(`${setup} 합계`, page.locator('.strip-row', { hasText: setup }).locator('.strip-total'), r1(want.sum))
+    t.eq('점 개수 = 트레이드 수', await page.locator('.strip-plot circle:not(.strip-ring)').count(), q.n)
+    await page.getByRole('button', { name: /^EP .*트레이드 보기$/ }).click()
+    await t.sees('셋업 이름을 누르면 목록', page.getByRole('dialog').getByRole('heading').first(), `EP · ${q.setups.get('EP').n}건`)
+    await page.keyboard.press('Escape')
+    await t.sees('크게 잃은 트레이드 건수', page.locator('.callout'), `1.1R 넘게 잃은 트레이드 ${q.big}건`)
+    for (const tab of ['진입 근거', '시장', '요일', '보유기간', '국면']) {
+      await btn(page.getByRole('group', { name: '분해 기준' }), tab).click()
+      t.eq(`${tab} 분해에 점 표시`, (await page.locator('.strip-plot circle').count()) >= q.n, true)
+    }
+    await t.shot('r')
+    await btn(page.getByRole('group', { name: '단위' }), '원화 환산').click()
+    await t.sees('원화 단위', page.locator('.story-figure'), '만원')
+    await t.shot('krw')
+    await btn(page.getByRole('group', { name: '기간' }), '일').click()
+    await btn(page, '이전 기간').click()
+    await t.sees('청산 없는 날 안내', page.locator('.analysis'), '조건에 맞는 청산 트레이드가 없습니다')
   },
 
   async backup(t) {
@@ -242,6 +276,27 @@ function krMonth(seed, month) {
     }
   }
   return { total }
+}
+
+/** Q4 2026 closed trades in R by hand (seed fees are 0): whole-trade result ÷ planned risk, else first entry × stop distance. */
+function quarter(seed) {
+  const out = { n: 0, win: 0, loss: 0, big: 0, setups: new Map() }
+  for (const p of seed.Positions) {
+    const fills = seed.Fills.filter((x) => x.position_id === p.id).sort((a, b) => (a.ts < b.ts ? -1 : 1))
+    const sum = (side, f) => fills.filter((x) => x.side === side).reduce((s, x) => s + f(x), 0)
+    if (sum('buy', (x) => x.qty) !== sum('sell', (x) => x.qty)) continue
+    const last = new Date(Date.parse(fills.at(-1).ts) + (p.market === 'KR' ? 9 : -5) * 3600e3).toISOString().slice(0, 10)
+    if (last < '2026-10-01' || last > '2026-12-31') continue
+    const risk = seed.Plans.find((x) => x.position_id === p.id)?.risk_amount || fills[0].qty * Math.abs(fills[0].price - p.original_stop)
+    const r = (sum('sell', (x) => x.qty * x.price) - sum('buy', (x) => x.qty * x.price)) / risk
+    out.n++
+    if (r > 0) out.win += r
+    else out.loss += r
+    if (r < -1.1) out.big++
+    const s = out.setups.get(p.setup) ?? { sum: 0, n: 0 }
+    out.setups.set(p.setup, { sum: s.sum + r, n: s.n + 1 })
+  }
+  return out
 }
 
 // ---------- runner ----------

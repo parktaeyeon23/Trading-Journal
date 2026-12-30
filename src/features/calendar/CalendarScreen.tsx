@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react'
-import { addDays, equityCurve, monthWeeks, summarizePeriod, weekStart } from '../../core/calendar'
+import { addDays, equityCurve, eventValue, monthWeeks, summarizePeriod, weekStart } from '../../core/calendar'
 import { formatR } from '../../core/format'
+import { periodStory } from '../../core/story'
 import { useFilters, type MarketFilter } from '../../ui/filterStore'
 import { navigate } from '../../ui/routes'
 import { Sheet } from '../../ui/Sheet'
+import { StoryHead } from '../../ui/StoryHead'
+import { tradeName } from '../../ui/tradeText'
 import { useMedia } from '../../ui/useMedia'
 import { useRoute } from '../../ui/useRoute'
 import { full, longDate, md, todayKst, toneClass, UNITS } from './calText'
@@ -65,7 +68,22 @@ export function CalendarScreen() {
     return mx
   }, [model, range])
 
-  if (!model || !summary) return <p className="empty">불러오는 중…</p>
+  const story = useMemo(() => {
+    if (!model || !summary) return null
+    const perTrade = new Map<string, { name: string; value: number; lastDate: string }>()
+    for (const e of model.events) {
+      if (e.date < range.from || e.date > range.to) continue
+      const v = eventValue(e, unit, model.ctx)
+      const t = model.byId.get(e.tradeId)
+      if (v === null || !t) continue
+      const cur = perTrade.get(e.tradeId)
+      perTrade.set(e.tradeId, { name: tradeName(t.position), value: (cur?.value ?? 0) + v, lastDate: cur && cur.lastDate > e.date ? cur.lastDate : e.date })
+    }
+    const period = view === 'year' ? `${y}년` : view === 'week' ? '이 주' : `${m}월`
+    return periodStory({ period, unit, basis, total: summary.total, missing: summary.missing, curve, trades: [...perTrade.values()] })
+  }, [model, summary, curve, range, unit, basis, view, y, m])
+
+  if (!model || !summary || !story) return <p className="empty">불러오는 중…</p>
 
   const step = (d: number) => {
     setSelected(null)
@@ -89,7 +107,10 @@ export function CalendarScreen() {
           : `환율(USD/KRW)이 없는 날의 청산 ${summary.missing}건은 환산 합계에서 뺐습니다. GAS에서 installMarketTrigger를 한 번 실행하면 채워집니다.`
       : null
 
-  const detail = selected ? <DayDetail date={selected} bucket={model.buckets.get(selected)} events={model.events} byId={model.byId} unit={unit} ctx={model.ctx} /> : null
+  // The side panel opens on the latest day with a result until a date is picked.
+  const aside = wide && view === 'month'
+  const shownDay = selected ?? (aside ? (curve[curve.length - 1]?.date ?? null) : null)
+  const detail = shownDay ? <DayDetail date={shownDay} bucket={model.buckets.get(shownDay)} events={model.events} byId={model.byId} unit={unit} ctx={model.ctx} /> : null
 
   return (
     <div className="stack calendar">
@@ -98,7 +119,7 @@ export function CalendarScreen() {
           <button type="button" className="icon-btn bordered" aria-label="이전" onClick={() => step(-1)}>
             ‹
           </button>
-          <h1 className="page-title cal-title">{title}</h1>
+          <b className="cal-title">{title}</b>
           <button type="button" className="icon-btn bordered" aria-label="다음" onClick={() => step(1)}>
             ›
           </button>
@@ -196,29 +217,31 @@ export function CalendarScreen() {
         </div>
       </details>
 
+      <StoryHead headline={story.headline} detail={story.detail} total={summary.total === 0 && summary.missing > 0 ? null : summary.total} unit={unit} exact={unit === 'KRW' && summary.total !== 0 ? full(summary.total, unit) : undefined} />
+
       <button
         type="button"
         className="summary-bar"
         onClick={() => navigate('analysis', view === 'year' ? String(y) : mm)}
       >
         <span className="stat">
-          <span className="field-label">실현손익</span>
-          <span className={`num stat-v ${toneClass(summary.total)}`}>{summary.total === 0 && summary.missing > 0 ? '—' : full(summary.total, unit)}</span>
-        </span>
-        <span className="stat">
           <span className="field-label">R 합계</span>
           <span className={`num stat-v ${toneClass(summary.rSum)}`}>{formatR(summary.rSum)}</span>
         </span>
         <span className="stat">
-          <span className="field-label">승률 · 손익비</span>
+          <span className="field-label">승패 · 승률</span>
           <span className="num stat-v">
-            {summary.winRate === null ? '—' : `${Math.round(summary.winRate * 100)}%`} · {summary.payoff === null ? '—' : summary.payoff.toFixed(1)}
+            {summary.wins}승 {summary.losses}패 <small>{summary.winRate === null ? '' : `${Math.round(summary.winRate * 100)}%`}</small>
           </span>
+        </span>
+        <span className="stat">
+          <span className="field-label">평균 수익 ÷ 평균 손실</span>
+          <span className="num stat-v">{summary.payoff === null ? '—' : `${summary.payoff.toFixed(1)}배`}</span>
         </span>
         <span className="stat">
           <span className="field-label">거래일 · 트레이드</span>
           <span className="num stat-v">
-            {summary.tradingDays}일 · {summary.wins + summary.losses}건
+            {summary.tradingDays}일 <small>{summary.wins + summary.losses}건</small>
           </span>
         </span>
         <span className="stat">
@@ -250,7 +273,7 @@ export function CalendarScreen() {
         </p>
       )}
 
-      <div className={`cal-main${wide && view === 'month' ? ' with-aside' : ''}`}>
+      <div className={`cal-main${aside ? ' with-aside' : ''}`}>
         <section className="card cal-body">
           {view === 'month' && (
             <>
@@ -314,12 +337,12 @@ export function CalendarScreen() {
             </button>
           )}
         </section>
-        {wide && view === 'month' && <aside className="card cal-aside">{detail ?? <p className="help">날짜를 누르면 그날 트레이드·지수·노트가 여기에 보입니다.</p>}</aside>}
+        {aside && <aside className="card cal-aside">{detail ?? <p className="help">날짜를 누르면 그날 트레이드·지수·노트가 여기에 보입니다.</p>}</aside>}
       </div>
 
       <EquityChart points={curve} unit={unit} title={`누적 손익 · ${title}`} highlight={hover ?? selected} onHover={setHover} />
 
-      {selected && !(wide && view === 'month') && (
+      {selected && !aside && (
         <Sheet title={longDate(selected)} onClose={() => setSelected(null)}>
           {detail}
         </Sheet>

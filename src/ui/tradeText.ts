@@ -21,3 +21,6 @@ export function shortDateTime(iso: string): string {
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
+
+/** Name to show in prose: the company name when one was entered, else the ticker. */
+export const tradeName = (p: { ticker: string; ticker_name?: string | null }) => p.ticker_name?.trim() || p.ticker

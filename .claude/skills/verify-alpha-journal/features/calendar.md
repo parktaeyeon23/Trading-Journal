@@ -5,6 +5,7 @@
 ## Sub-features
 
 - `month-total` 월 실현손익.
+- `story` 한 줄 결론과 근거.
 - `day` 날짜 상세의 트레이드 목록.
 - `views` 주·월·연 보기.
 
@@ -16,7 +17,7 @@
 
 Preconditions: 드라이버가 시드 150건을 설정 → `JSON에서 복원`으로 넣는다.
 
-- **월 합계.** `verify.mjs calendar`. KR 필터로 최근 3개월 합계가 시드 체결에서 따로 계산한 값과 원 단위까지 같다.
+- **월 합계.** `verify.mjs calendar`. KR 필터로 최근 3개월 합계가 시드 체결에서 따로 계산한 값과 원 단위까지 같다. 12월 제목은 `하루가 12월을 뒤집었다`.
 
 ## Gotchas
 

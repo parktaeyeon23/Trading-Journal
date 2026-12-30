@@ -23,6 +23,7 @@ import {
   type Val,
 } from '../../core/analysis'
 import { addDays } from '../../core/calendar'
+import { amountText, breakdownTitle, resultHeadline, sides, sidesTitle, type StripRow } from '../../core/story'
 import { formatCompact, formatMoney, formatPct, formatR, formatSignedPct } from '../../core/format'
 import { useData } from '../../data/dataStore'
 import { deleteView, readSavedViews, saveView } from '../../data/savedViews'
@@ -30,11 +31,14 @@ import type { Tag } from '../../data/types'
 import { NO_SHARED_FILTERS, useFilters, type MarketFilter, type SharedFilters } from '../../ui/filterStore'
 import { hrefFor } from '../../ui/routes'
 import { Sheet } from '../../ui/Sheet'
+import { StoryHead } from '../../ui/StoryHead'
+import { tradeName } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { md, todayKst } from '../calendar/calText'
 import { TradeCards } from '../chartbook/Gallery'
 import { BarBackfill } from './BarBackfill'
 import { BarRows, Histogram, MetricCard, Section, type Fmt } from './parts'
+import { StripPlot } from './StripPlot'
 import { useAnalysisBase, type AnalysisBase } from './useAnalysisData'
 
 type PeriodSel = PeriodKind | 'all' | 'custom'
@@ -65,6 +69,8 @@ const TAG_FAMILIES: { f: Tag['family']; label: string }[] = [
   { f: 'regime', label: '국면 태그' },
 ]
 const REGIME_LABEL: Record<string, string> = { trend: '추세장', transition: '전환', range: '횡보', '(없음)': '(미입력)' }
+/** Losses past this are worth a look: a planned stop costs about 1R plus fees. */
+const BIG_LOSS_R = -1.1
 type BreakTab = 'setup' | 'reason' | 'market' | 'weekday' | 'hold' | 'regime'
 const BREAK_TABS: { v: BreakTab; label: string }[] = [
   { v: 'setup', label: '셋업' },
@@ -135,6 +141,9 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
   const moneyVal: Val = market === 'ALL' ? valKrw : valNative
   const val = unit === 'R' ? valR : moneyVal
   const fmt: Fmt = unit === 'R' ? (v) => formatR(v, 2) : (v) => formatMoney(v, currency)
+  /** Short form for axis ticks and dot labels. */
+  const tick: Fmt = unit === 'R' ? (v) => (Number.isInteger(v) ? formatR(v, 0) : formatR(v, 1)) : (v) => formatCompact(v, currency)
+  const storyUnit = unit === 'R' ? 'R' : currency
   const fmtMoney: Fmt = (v) => formatMoney(v, currency)
   const account = market === 'KR' ? base.accountKR : market === 'US' ? base.accountUS : krwAccount(base)
 
@@ -160,8 +169,11 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
       mMoney: metrics(shown, moneyVal, account),
       discipline: disciplineScore(shown),
       rows,
+      sides: sides(shown.map(val).filter((v): v is number => v !== null)),
+      bigLosses: shown.filter((t) => t.r !== null && t.r < BIG_LOSS_R).sort((a, b) => a.r! - b.r!),
       mistakes: mistakeCost(shown, mistakeIds, val),
       mistakesR: mistakeCost(shown, mistakeIds, valR),
+      mistakesMoney: mistakeCost(shown, mistakeIds, moneyVal),
       gaps: adherenceGap(shown, valR),
       plan: planDeviation(shown),
       exits: exitEfficiency(shown),
@@ -169,9 +181,24 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
   }, [shown, tab, val, moneyVal, account, base.tags])
 
   const tagName = useMemo(() => new Map(base.tags.map((t) => [t.id, t.name])), [base.tags])
+  const rowLabel = (k: string) => (tab === 'reason' ? (tagName.get(k) ?? k) : tab === 'regime' ? (REGIME_LABEL[k] ?? k) : tab === 'weekday' ? `${k}요일 진입` : k)
+  const nameOf = (id: string) => {
+    const b = base.bundles.get(id)
+    return b ? tradeName(b.position) : ''
+  }
+  const byId = new Map(shown.map((t) => [t.id, t]))
+  const strip: StripRow[] = view.rows.map((r) => ({
+    key: r.key,
+    label: rowLabel(r.key),
+    total: r.total,
+    points: r.ids.flatMap((id) => {
+      const value = val(byId.get(id)!)
+      return value === null ? [] : [{ id, name: nameOf(id), value }]
+    }),
+  }))
   const label = periodLabel(period.kind, range.from, range.to)
   const worst = view.mistakesR.find((m) => m.total < 0) ?? null
-  const worstMoney = worst ? view.mistakes.find((m) => m.tagId === worst.tagId) : null
+  const worstMoney = worst ? view.mistakesMoney.find((m) => m.tagId === worst.tagId) : null
   const exitOf = useMemo(() => new Map(base.trades.map((t) => [t.id, t.exitDate])), [base.trades])
   // Newest exits first in drill-downs.
   const open = (title: string, ids: string[]) => setDrill({ title, ids: [...ids].sort((x, y) => ((exitOf.get(x) ?? '') < (exitOf.get(y) ?? '') ? 1 : -1)) })
@@ -203,7 +230,7 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
   return (
     <div className="stack analysis">
       <div className="row wrap">
-        <h1 className="page-title">분석</h1>
+        {shown.length ? <p className="page-kicker">{label}, 청산 {shown.length}건</p> : <h1 className="page-title">분석</h1>}
         <a className="btn btn-secondary btn-small push-right" href={hrefFor('analysis', 'recon')}>
           월말 대조
         </a>
@@ -363,19 +390,91 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
         </section>
       ) : (
         <>
-          <p className="insight">
-            {worst ? (
-              <>
-                가장 비싼 실수 · <b>{tagName.get(worst.tagId) ?? worst.tagId}</b> — {label} <span className="num loss">{formatR(worst.total, 1)}</span>
-                {worstMoney && <span className="num loss"> ({fmtMoney(worstMoney.total)})</span>}, {worst.count}건
-              </>
-            ) : (
-              <>
-                {label} 청산 {shown.length}건 · 손실로 이어진 실수 태그가 없습니다.
-              </>
-            )}
-          </p>
+          <StoryHead
+            headline={resultHeadline(view.sides, storyUnit)}
+            total={view.sides.total}
+            unit={storyUnit}
+            detail={
+              worst ? (
+                <>
+                  가장 비싼 실수는 <b>{tagName.get(worst.tagId) ?? worst.tagId}</b>, {worst.count}건에 <span className="num loss">{formatR(worst.total, 1)}</span>
+                  {worstMoney && <span className="num loss"> ({fmtMoney(worstMoney.total)})</span>}
+                </>
+              ) : (
+                '손실로 이어진 실수 태그가 없습니다.'
+              )
+            }
+          />
 
+          <section aria-labelledby="sec-sides">
+            <h2 id="sec-sides" className="story-h2">
+              {sidesTitle(view.sides)}
+            </h2>
+            {(view.sides.wins > 0 || view.sides.losses > 0) && (
+              <div className="sides">
+                {view.sides.wins > 0 && (
+                  <div className="side side-win" style={{ flexGrow: view.sides.gain }}>
+                    <span>이긴 {view.sides.wins}건</span>
+                    <b>+{amountText(view.sides.gain, storyUnit)}</b>
+                  </div>
+                )}
+                {view.sides.losses > 0 && (
+                  <div className="side side-loss" style={{ flexGrow: -view.sides.loss }}>
+                    <span>진 {view.sides.losses}건</span>
+                    <b>−{amountText(view.sides.loss, storyUnit)}</b>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section aria-labelledby="sec-break" className="stack">
+            <div>
+              <h2 id="sec-break" className="story-h2">
+                {/* Placeholder groups such as (미입력) are not a finding. */}
+                {breakdownTitle(strip.filter((r) => !r.key.startsWith('(')))}
+              </h2>
+              <p className="help">점 하나가 트레이드 한 건입니다. 이름을 누르면 목록이 열립니다. 노란 테두리는 그 한 건을 빼면 손실이 되는 트레이드입니다.</p>
+            </div>
+            <div className="seg seg-small seg-scroll" role="group" aria-label="분해 기준">
+              {BREAK_TABS.map((b) => (
+                <button key={b.v} type="button" aria-pressed={tab === b.v} onClick={() => setTab(b.v)}>
+                  {b.label}
+                </button>
+              ))}
+            </div>
+            {strip.some((r) => r.points.length) ? (
+              <StripPlot
+                rows={strip}
+                fmt={unit === 'R' ? (v) => formatR(v, 1) : tick}
+                tick={tick}
+                onOpen={open}
+                sub={(k) => {
+                  const r = view.rows.find((x) => x.key === k)!
+                  return `${r.count}건${r.winRate === null ? '' : `, 승률 ${Math.round(r.winRate * 100)}%`}`
+                }}
+              />
+            ) : (
+              <p className="help">이 단위로 계산할 수 있는 트레이드가 없습니다.</p>
+            )}
+          </section>
+
+          {view.bigLosses.length > 0 && (
+            <section className="callout" aria-labelledby="sec-big">
+              <div>
+                <h2 id="sec-big">1.1R 넘게 잃은 트레이드 {view.bigLosses.length}건</h2>
+                <p>
+                  {view.bigLosses.slice(0, 3).map((t) => `${nameOf(t.id)} ${formatR(t.r!)}`).join(', ')}
+                  {view.bigLosses.length > 3 && ` 외 ${view.bigLosses.length - 3}건`}. 손절이 계획대로 나갔는지 복기에서 확인하세요.
+                </p>
+              </div>
+              <button type="button" className="btn btn-accent" onClick={() => open('1.1R 넘게 잃은 트레이드', view.bigLosses.map((t) => t.id))}>
+                {view.bigLosses.length}건 보기
+              </button>
+            </section>
+          )}
+
+          <h2 className="story-h2">지표</h2>
           <div className="metric-grid">
             <MetricCard label="기대값 (트레이드당)" value={view.mR.expectancy === null ? '—' : formatR(view.mR.expectancy, 2)} tone={view.mR.expectancy} sub={view.mMoney.expectancy === null ? null : `${fmtMoney(view.mMoney.expectancy)} / 건`} />
             <MetricCard
@@ -409,22 +508,6 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
             />
           </div>
           {unit === 'R' && missingR > 0 && <p className="help">손절가·계획 리스크가 없어 R을 못 구한 {missingR}건은 R 지표에서 뺐습니다.</p>}
-
-          <Section id="sec-break" title="어디서 벌고 어디서 잃나">
-            <div className="seg seg-small seg-scroll" role="group" aria-label="분해 기준">
-              {BREAK_TABS.map((b) => (
-                <button key={b.v} type="button" aria-pressed={tab === b.v} onClick={() => setTab(b.v)}>
-                  {b.label}
-                </button>
-              ))}
-            </div>
-            <BarRows
-              rows={view.rows}
-              fmt={fmt}
-              onOpen={open}
-              label={(k) => (tab === 'reason' ? (tagName.get(k) ?? k) : tab === 'regime' ? (REGIME_LABEL[k] ?? k) : tab === 'weekday' ? `${k}요일 진입` : k)}
-            />
-          </Section>
 
           <div className="analysis-two">
             <Section id="sec-mistake" title="실수별 비용">

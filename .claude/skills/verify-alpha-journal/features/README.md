@@ -6,5 +6,6 @@
 - [트레이드 한 바퀴](trade.md): `trade`, `fees`
 - [사이징 계산기](calculator.md): `calculator`
 - [캘린더](calendar.md): `calendar`
+- [분석](analysis.md): `analysis`
 - [백업과 복원](backup.md): `backup`
 - [화면 배치](layout.md): `layout`

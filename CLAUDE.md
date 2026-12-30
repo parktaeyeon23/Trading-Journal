@@ -2,7 +2,7 @@
 
 단기 추세추종 트레이더 1명이 KR·US 현물 매매를 기록·복기하는 개인용 투자일지 PWA.
 PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱 PRD" 문서 (PRD 탭, Claude Code 프롬프트 탭).
-디자인 기준: 화면 구성은 "ALPHA JOURNAL 디자인 시안" 캔버스, 룩앤필은 Astryx(github.com/meta/astryx, MIT) "matcha" 테마를 옮긴 것 (1.6.0~). Astryx 패키지는 설치하지 않고 값과 스타일만 `src/ui/tokens.css`·`global.css`에 쓴다.
+디자인 기준: 화면 구성은 "ALPHA JOURNAL 디자인 시안" 캔버스, 룩앤필은 금융 인포그래픽 스타일 (1.9.0~, 캔버스 "Alpha Journal 인포그래픽 시안"의 A안 캘린더 + B안 분석): 결론을 제목으로 먼저 말하고 큰 숫자와 색 면적으로 보여준다. 값은 `src/ui/tokens.css`·`global.css`에 쓴다.
 
 ## 기술 스택
 
@@ -73,9 +73,11 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 - 추세추종 콕핏 앱과의 연동은 범위 밖.
 - 손익 색은 KR 관례: 수익·상승 빨강 `--profit`, 손실·하락 파랑 `--loss` (US 종목도 동일).
 - 라이트 테마 기본. 색은 `src/ui/tokens.css`의 CSS 변수만 쓴다 (컴포넌트에 hex 직접 쓰지 않기).
-  - `--brand`(짙은 올리브)는 버튼·선택 상태 채움, `--brand-text`(초록)는 링크·활성 글씨, `--gold`는 오늘·강조 표시 전용. 셋 다 손익에 쓰지 않는다.
-  - Astryx 규칙: 버튼·칩·세그먼트는 둥근 알약(`--radius-full`), 보조 버튼은 테두리 없이 `--fill-neutral` 채움, 마우스 올림·누름은 `--overlay-hover`·`--overlay-pressed` 덧칠, 페이지 위 카드는 `--radius-xl` + `--shadow-low`.
-- 글꼴: 본문 IBM Plex Sans KR, 숫자 JetBrains Mono (`.num` 클래스). 통화 기호와 R 단위 항상 함께 표기. 숫자 포맷은 `src/core/format.ts`.
+  - `--brand`(먹색)는 버튼·선택 상태·메뉴 바탕, `--gold`(노랑)는 현재 탭·제목 강조·오늘·결과를 떠받친 한 건 표시 전용. 둘 다 손익에 쓰지 않는다.
+  - 모서리는 각지게(`--radius*` 0), 그림자는 떠 있는 것(시트·배너)에만. 버튼·세그먼트는 2px 먹색 테두리, 선택은 먹색 채움. 카드는 흰 바탕에 위쪽 먹색 줄.
+- 화면 제목 문장은 `src/core/story.ts`의 고정 규칙으로만 만든다 (모델 호출 없음). 숫자가 보여주는 것만 말하고, 맞는 규칙이 없거나 환산이 빠진 청산이 있으면 평범한 결과 문장으로 둔다. 표시는 `src/ui/StoryHead.tsx`.
+- 분석의 점 그래프는 `StripPlot.tsx`, 배치 계산은 `src/core/strip.ts`. 점은 트레이드 1건, 가로 위치는 정확한 값.
+- 글꼴: 본문 IBM Plex Sans KR, 제목 Noto Sans KR 900 (`--font-display`), 큰 숫자 Barlow Condensed (`--font-figure`), 표·작은 숫자 JetBrains Mono (`.num` 클래스). 통화 기호와 R 단위 항상 함께 표기. 숫자 포맷은 `src/core/format.ts`.
 - 터치 영역 최소 44px. 900px 미만은 하단 탭, 이상은 왼쪽 사이드바.
 
 ## 작업 방식

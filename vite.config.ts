@@ -30,7 +30,7 @@ export default defineConfig({
             options: {
               cacheName: 'google-fonts',
               cacheableResponse: { statuses: [0, 200] },
-              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 365 },
             },
           },
           {
@@ -52,8 +52,8 @@ export default defineConfig({
         short_name: 'ALPHA',
         description: '단기 추세추종 트레이더를 위한 투자일지',
         lang: 'ko',
-        theme_color: '#0B7D3E',
-        background_color: '#F4F6F5',
+        theme_color: '#17181c',
+        background_color: '#f3f4f2',
         display: 'standalone',
         start_url: '.',
         icons: [

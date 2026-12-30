@@ -1,23 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { CalUnit, EquityPoint } from '../../core/calendar'
+import { useWidth } from '../../ui/useWidth'
 import { full, md, toneClass } from './calText'
 
 const H = 150
 const DD_H = 44
 const PAD = { l: 8, r: 8, t: 10, b: 6 }
-
-function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
-  const [w, setW] = useState(600)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(Math.max(200, Math.round(e.contentRect.width))))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, w] as const
-}
 
 /**
  * Cumulative realized P&L over the period with its drawdown below.

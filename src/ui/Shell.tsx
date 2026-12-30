@@ -20,10 +20,9 @@ export function Shell({ current, reviewPending, postDue, children }: ShellProps)
     <div className="shell">
       <nav className="sidebar" aria-label="주 메뉴">
         <div className="brand">
-          <div className="brand-mark" aria-hidden="true">
-            α
-          </div>
-          <div className="brand-name">ALPHA JOURNAL</div>
+          ALPHA
+          <br />
+          JOURNAL
         </div>
         {ROUTES.map(({ id, label, Icon }) => (
           <a key={id} className="nav-item" href={hrefFor(id)} aria-current={id === current ? 'page' : undefined}>
@@ -52,9 +51,6 @@ export function Shell({ current, reviewPending, postDue, children }: ShellProps)
 
       <div className="content">
         <header className="mobile-top">
-          <div className="brand-mark small" aria-hidden="true">
-            α
-          </div>
           <span className="brand-name">ALPHA JOURNAL</span>
           <SyncBadge compact />
           <a className="icon-btn" href={hrefFor('settings')} aria-label="설정" aria-current={current === 'settings' ? 'page' : undefined}>
