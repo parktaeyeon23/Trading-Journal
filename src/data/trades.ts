@@ -8,58 +8,12 @@ import { compareFills, entrySide, positionPnl } from '../core/pnl'
 import { deriveStatus, summarizeTrade, type TradeSummary } from '../core/trade'
 import { cachedRead } from './readCache'
 import type { LocalRepo, RowInput } from './repo'
-import type { ChartImage, Fill, Market, Plan, Position, PositionTag, Review, Rule, StopChange, Tag } from './types'
+import type { ChartImage, Fill, Market, Plan, Position, PositionTag, Review, Rule, StopChange } from './types'
 
 // ---------- defaults ----------
 
 /** Rule.setup value for the "하지 말아야 할 것" list. */
 export const DONT_RULES = '__dont__'
-
-const DEFAULT_TAGS: { id: string; family: Tag['family']; name: string }[] = [
-  { id: 'tag-setup-vcp', family: 'setup', name: 'VCP 돌파' },
-  { id: 'tag-setup-pullback', family: 'setup', name: 'Pullback' },
-  { id: 'tag-setup-ep', family: 'setup', name: 'EP' },
-  { id: 'tag-mistake-chase', family: 'mistake', name: '추격매수' },
-  { id: 'tag-mistake-late-stop', family: 'mistake', name: '손절 지연' },
-  { id: 'tag-mistake-early-exit', family: 'mistake', name: '조기 익절' },
-  { id: 'tag-mistake-oversize', family: 'mistake', name: '과대 사이즈' },
-  { id: 'tag-mistake-no-plan', family: 'mistake', name: '무계획 진입' },
-  { id: 'tag-mistake-fomo', family: 'mistake', name: 'FOMO' },
-  { id: 'tag-mistake-early-stop-move', family: 'mistake', name: '조기 손절 이동' },
-  { id: 'tag-emotion-confident', family: 'emotion', name: '확신' },
-  { id: 'tag-emotion-calm', family: 'emotion', name: '침착' },
-  { id: 'tag-emotion-impatient', family: 'emotion', name: '조급함' },
-  { id: 'tag-emotion-fear', family: 'emotion', name: '두려움' },
-  { id: 'tag-emotion-greed', family: 'emotion', name: '탐욕' },
-  { id: 'tag-emotion-bored', family: 'emotion', name: '지루함' },
-  { id: 'tag-reason-volume', family: 'reason', name: '거래량 급증' },
-  { id: 'tag-reason-rs', family: 'reason', name: '상대강도 상위' },
-  { id: 'tag-reason-tight', family: 'reason', name: '변동성 수축' },
-  { id: 'tag-reason-earnings', family: 'reason', name: '실적·가이던스' },
-  { id: 'tag-reason-theme', family: 'reason', name: '테마·뉴스' },
-  { id: 'tag-reason-ma', family: 'reason', name: '이평선 지지' },
-]
-
-/** The buy-timing rules are added by upgradeSetups (setups.ts), once per account. */
-const DEFAULT_RULES: { id: string; setup: string; text: string }[] = [
-  { id: 'rule-vcp-volume', setup: 'VCP 돌파', text: '돌파일 거래량 50일 평균 2배 이상' },
-  { id: 'rule-vcp-regime', setup: 'VCP 돌파', text: '추세장 국면에서만 신규 진입' },
-  { id: 'rule-pullback-count', setup: 'Pullback', text: '1·2차 눌림만 (3차 눌림 제외)' },
-]
-
-/**
- * Seeds default tags and rules once. Fixed ids mean two devices seeding before
- * their first sync end up with the same rows, not duplicates. A default the
- * user deleted stays deleted.
- */
-export async function ensureDefaults(repo: LocalRepo): Promise<void> {
-  for (const t of DEFAULT_TAGS) {
-    if (!(await repo.get('Tags', t.id))) await repo.put('Tags', { ...t })
-  }
-  for (const r of DEFAULT_RULES) {
-    if (!(await repo.get('Rules', r.id))) await repo.put('Rules', { ...r, active: true })
-  }
-}
 
 // ---------- reading ----------
 

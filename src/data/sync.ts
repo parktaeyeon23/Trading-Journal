@@ -1,7 +1,7 @@
 import { BackendError, type BackendAdapter, type UpsertResult } from './backend'
 import type { LocalRepo } from './repo'
 import { backoffMs, buildBatch } from './syncPlan'
-import { ENTITY_ORDER, type BaseRow } from './types'
+import { ENTITY_ORDER, type BaseRow, type EntityName } from './types'
 
 export type SyncState = 'unconfigured' | 'idle' | 'syncing' | 'offline' | 'error'
 
@@ -33,13 +33,16 @@ export interface SyncEngineOptions {
   /** Background syncs only run while the app is on screen. */
   isVisible?: () => boolean
   now?: () => Date
+  /** Runs on this device's first sync, with everything the server has, before anything is applied or uploaded. */
+  onFirstPull?: (server: Partial<Record<EntityName, BaseRow[]>>) => Promise<void>
   /** Runs after every successful sync, when this device has caught up with the server. */
   onSynced?: () => Promise<void>
 }
 
 /** Ops per request — keeps each Apps Script execution short. */
 const OPS_PER_REQUEST = 10
-const META_LAST_SERVER_TIME = 'lastServerTime'
+/** The pull checkpoint; absent until this device's first sync. */
+export const META_LAST_SERVER_TIME = 'lastServerTime'
 const META_LAST_SYNC_AT = 'lastSyncAt'
 
 /**
@@ -76,6 +79,7 @@ export class SyncEngine {
       isOnline: opts.isOnline ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine)),
       isVisible: opts.isVisible ?? (() => (typeof document === 'undefined' ? true : document.visibilityState !== 'hidden')),
       now: opts.now ?? (() => new Date()),
+      onFirstPull: opts.onFirstPull ?? (async () => {}),
       onSynced: opts.onSynced ?? (async () => {}),
     }
   }
@@ -189,6 +193,13 @@ export class SyncEngine {
   private async pushThenPull(adapter: BackendAdapter): Promise<SyncReport> {
     const report: SyncReport = { pushed: 0, pulled: 0, conflicts: 0, rejected: 0 }
 
+    // ---- first sync: see what the account has before sending anything ----
+    if (!(await this.repo.getMeta<string>(META_LAST_SERVER_TIME))) {
+      const all = await adapter.pullAll(null)
+      await this.opts.onFirstPull(all.data as Partial<Record<EntityName, BaseRow[]>>)
+      await this.applyPulled(all, report)
+    }
+
     // ---- push ----
     const entries = await this.repo.pendingEntries()
     if (entries.length) {
@@ -222,13 +233,16 @@ export class SyncEngine {
 
     // ---- pull ----
     const since = (await this.repo.getMeta<string>(META_LAST_SERVER_TIME)) ?? null
-    const pulled = await adapter.pullAll(since)
+    await this.applyPulled(await adapter.pullAll(since), report)
+    return report
+  }
+
+  private async applyPulled(pulled: Awaited<ReturnType<BackendAdapter['pullAll']>>, report: SyncReport): Promise<void> {
     for (const entity of ENTITY_ORDER) {
       const rows = (pulled.data[entity] ?? []) as BaseRow[]
       report.pulled += await this.repo.applyServerRows(entity, rows)
     }
     await this.repo.setMeta(META_LAST_SERVER_TIME, pulled.serverTime)
-    return report
   }
 
   /** Forgets the pull checkpoint so the next sync downloads everything again. */

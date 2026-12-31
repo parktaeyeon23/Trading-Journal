@@ -135,6 +135,34 @@ export class LocalRepo {
     await this.put(entity, { id, deleted: true } as RowInput<typeof entity>)
   }
 
+  // ---------- defaults ----------
+
+  /** Writes placeholder rows that are not on this device yet, without queueing them (see defaults.ts). */
+  async seed(entity: EntityName, rows: BaseRow[]): Promise<void> {
+    const tx = this.db.transaction(entity, 'readwrite')
+    let n = 0
+    for (const row of rows) {
+      if (await tx.store.get(row.id)) continue
+      await tx.store.put(row)
+      n++
+    }
+    await tx.done
+    if (n) this.emit(entity, 'server')
+  }
+
+  /** Forgets rows (and their queued uploads) as if they had never been on this device. Only for untouched defaults. */
+  async discard(entity: EntityName, ids: string[]): Promise<void> {
+    if (!ids.length) return
+    const tx = this.db.transaction([entity, OUTBOX], 'readwrite')
+    const outbox = tx.objectStore(OUTBOX)
+    for (const id of ids) {
+      await tx.objectStore(entity).delete(id)
+      for (const seq of await outbox.index('entity_id').getAllKeys([entity, id])) await outbox.delete(seq)
+    }
+    await tx.done
+    this.emit(entity, 'server')
+  }
+
   // ---------- export / restore ----------
 
   /** Every row of every entity, deleted ones included. */

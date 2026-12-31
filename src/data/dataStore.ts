@@ -1,11 +1,11 @@
 import { create } from 'zustand'
 import { BackendError, type BackendAdapter, type ChartBarsResult, type ChartInterval, type QuoteMarket, type QuoteResult } from './backend'
 import { openAppDb } from './db'
+import { ensureDefaults } from './defaults'
 import { GasAdapter, type GasConfig } from './gasAdapter'
 import { LocalRepo } from './repo'
-import { upgradeSetups } from './setups'
+import { syncHooks } from './setups'
 import { SyncEngine, type SyncStatus } from './sync'
-import { ensureDefaults } from './trades'
 import { UploadQueue } from './uploads'
 
 const META_BACKEND = 'backend'
@@ -50,11 +50,10 @@ export const useData = create<DataState>((set, get) => ({
     initPromise ??= (async () => {
       const db = await openAppDb()
       const repo = new LocalRepo(db)
-      const engine = new SyncEngine(repo, { onStatus: (status) => set({ status: { ...status } }), onSynced: () => upgradeSetups(repo) })
+      const engine = new SyncEngine(repo, { onStatus: (status) => set({ status: { ...status } }), ...syncHooks(repo) })
       repo.onChange(() => set((s) => ({ version: s.version + 1 })))
       await ensureDefaults(repo)
       const config = (await repo.getMeta<GasConfig>(META_BACKEND)) ?? null
-      if (!makeAdapter(config)) await upgradeSetups(repo)
       engine.setAdapter(makeAdapter(config))
       const uploads = new UploadQueue(repo, () => makeAdapter(get().config))
       uploads.onChange(() => set((s) => ({ uploadsVersion: s.uploadsVersion + 1 })))

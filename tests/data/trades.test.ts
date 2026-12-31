@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { gradeExecution } from '../../src/core/grade'
 import { autoChecks, BUILTIN_CHECKS } from '../../src/core/trade'
 import { openAppDb } from '../../src/data/db'
+import { ensureDefaults } from '../../src/data/defaults'
 import { openRiskItems } from '../../src/data/queries'
 import { LocalRepo } from '../../src/data/repo'
 import {
@@ -13,7 +14,6 @@ import {
   loadDeletedTrades,
   restoreTrades,
   DONT_RULES,
-  ensureDefaults,
   loadAllTrades,
   loadTrade,
   moveStop,

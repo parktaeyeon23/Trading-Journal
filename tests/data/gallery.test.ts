@@ -1,9 +1,10 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { openAppDb } from '../../src/data/db'
+import { ensureDefaults } from '../../src/data/defaults'
 import { addTradingViewChart } from '../../src/data/charts'
 import { LocalRepo } from '../../src/data/repo'
-import { addFill, createPlannedTrade, ensureDefaults, loadAllTrades, saveReview } from '../../src/data/trades'
+import { addFill, createPlannedTrade, loadAllTrades, saveReview } from '../../src/data/trades'
 import { coverImage } from '../../src/features/chartbook/chartItems'
 import { exitTime, filterGallery, NO_FILTERS, periodStart } from '../../src/features/chartbook/gallery'
 

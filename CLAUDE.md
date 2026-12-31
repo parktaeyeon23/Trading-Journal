@@ -47,6 +47,7 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
   - 포지션을 바꾸는 쓰기(계획·체결·손절 이동·복기)는 `src/data/trades.ts` 함수로만 한다. 상태(planned/open/review_pending/done)는 체결과 복기에서 자동으로 정해진다.
   - 트레이드 삭제는 `deleteTrades`로 포지션 행에만 삭제 표시한다. 딸린 체결·복기·차트 행은 지우지 않는다 (ChartImages를 지우면 GAS가 Drive 이미지를 휴지통으로 옮긴다). 복구는 `restoreTrades`. 트레이드를 읽을 때는 항상 살아 있는 포지션에서 시작한다.
   - 체결 정렬은 항상 `compareFills` (ts, 같으면 created_at). 기본 태그·규칙은 고정 id로 시드한다.
+  - 기본 태그·규칙(`src/data/defaults.ts`)은 첫 동기화 전까지 임시 행이다: 옛 날짜(`SEED_AT`)로 넣고 outbox에 넣지 않는다 (`repo.seed`, 이 예외만 허용). 기기의 첫 동기화는 올리기 전에 먼저 받고(`onFirstPull`), `settleDefaults`가 새 계정이면 올리고 쓰던 계정이면 버린다. 이미 쓰는 계정에 기본 항목을 더할 때는 시드가 아니라 `upgradeSetups` 같은 한 번짜리 이관으로 한다.
   - 체결 추가·수정·삭제 뒤에는 `restage`로 피라미딩 단계를 시간순으로 다시 매기고, 시간순으로 보유보다 많이 파는 변경은 `FillOrderError`로 거부한다.
   - 손익 평균단가는 이동평균법 (`src/core/pnl.ts`). 시세 출처는 Yahoo, `gas/Quote.js`의 `fetchDailyBars_` 하나에만 의존.
   - 모든 쓰기는 IndexedDB + outbox에 같은 트랜잭션으로 들어가고, 삭제는 `deleted=true` 소프트 삭제.

@@ -3,31 +3,16 @@
  * and the one-time update that brings existing data to them.
  */
 import { buyRules, mergeRuleMeta, type BuyRule, type RuleMeta, type RuleMetaMap } from '../core/buyChecks'
+import { BUY_RULES, settleDefaults } from './defaults'
 import type { LocalRepo } from './repo'
 import { SAVED_VIEWS_KEY, readSavedViews } from './savedViews'
 import { readSetting, writeSetting } from './settings'
+import type { SyncEngineOptions } from './sync'
 import { renameSetup, rulesForSetup } from './trades'
 
 export const RULE_META_KEY = 'rule_meta'
 const UPGRADE_KEY = 'setup_upgrade'
 const UPGRADE = 1
-
-/**
- * Entry-timing rules. Pullback: Martin Luk. EP: Qullamaggie's entry on
- * Stockbee's episodic pivots. VCP 돌파: Mark Minervini.
- */
-const BUY_RULES: { id: string; setup: string; text: string; must: boolean }[] = [
-  { id: 'rule-pullback-trigger', setup: 'Pullback', text: '지지선까지 급락한 뒤 직전 봉 고가를 돌파', must: true },
-  { id: 'rule-pullback-chase', setup: 'Pullback', text: '당일 저가에서 3% 넘게 뜨지 않음', must: true },
-  { id: 'rule-pullback-open', setup: 'Pullback', text: '개장 후 15분이 지남', must: true },
-  { id: 'rule-pullback-sync', setup: 'Pullback', text: '지수와 섹터도 함께 반등', must: false },
-  { id: 'rule-ep-volume', setup: 'EP', text: '개장 15–30분 안에 하루 평균 거래량 도달', must: true },
-  { id: 'rule-ep-orb', setup: 'EP', text: 'ORB(시가 범위) 고가 돌파에 매수', must: true },
-  { id: 'rule-ep-stop', setup: 'EP', text: '손절은 당일 저가, 폭은 ADR 1배 이내 (최대 1.5배)', must: true },
-  { id: 'rule-vcp-volume', setup: 'VCP 돌파', text: '돌파일 거래량 50일 평균 2배 이상', must: true },
-  { id: 'rule-vcp-chase', setup: 'VCP 돌파', text: '피벗에서 5% 넘게 뜨기 전에 매수', must: true },
-  { id: 'rule-vcp-stop', setup: 'VCP 돌파', text: '손절은 당일 저가, 폭 7% 이내', must: true },
-]
 
 const DEFAULT_META: RuleMetaMap = Object.fromEntries(BUY_RULES.map((r, i) => [r.id, { buy: true, must: r.must, sort: i }]))
 
@@ -60,9 +45,8 @@ export async function buyRulesFor(repo: LocalRepo, setup: string | null | undefi
 // ---------- one-time update ----------
 
 /**
- * Brings the account to the buy checklists. Runs after a successful sync (or at
- * start without a backend): on a device that has not caught up yet it would
- * write old copies over newer ones. The flag is synced, so it happens once per
+ * Brings the account to the buy checklists. Runs after a successful sync only:
+ * a device that has not caught up yet would write old copies over newer ones. The flag is synced, so it happens once per
  * account and later edits or deletions stay.
  */
 export async function upgradeSetups(repo: LocalRepo): Promise<void> {
@@ -99,4 +83,9 @@ async function followRenames(repo: LocalRepo): Promise<void> {
       await writeSetting(repo, SAVED_VIEWS_KEY, views.map((v) => (v.filters.setup === from ? { ...v, filters: { ...v.filters, setup: to } } : v)))
     }
   }
+}
+
+/** What the app does around syncing. */
+export function syncHooks(repo: LocalRepo): Pick<SyncEngineOptions, 'onFirstPull' | 'onSynced'> {
+  return { onFirstPull: (server) => settleDefaults(repo, server), onSynced: () => upgradeSetups(repo) }
 }
