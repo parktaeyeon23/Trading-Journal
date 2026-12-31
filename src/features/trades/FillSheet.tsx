@@ -1,18 +1,21 @@
 import { useMemo, useState } from 'react'
+import { answersFor, readBuyCheck } from '../../core/buyChecks'
 import { defaultFees } from '../../core/fees'
 import { formatPrice, parseAmount } from '../../core/format'
 import { entrySide } from '../../core/pnl'
 import { pyramidState } from '../../core/pyramid'
 import { useData } from '../../data/dataStore'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
-import { addFill, createUnplannedTrade, FillOrderError, removeFill, updateFill, type TradeBundle } from '../../data/trades'
+import { addFill, createUnplannedTrade, FillOrderError, removeFill, saveBuyCheck, updateFill, type TradeBundle } from '../../data/trades'
 import type { Fill, Market, Position } from '../../data/types'
 import { navigate } from '../../ui/routes'
 import { EntryRiskNotice } from '../goals/RiskBanner'
 import { Sheet } from '../../ui/Sheet'
 import { currencyOf, localDateTimeValue } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
+import { BuyChecklist, MissingNotice } from './BuyChecklist'
 import { getStickyWhen, isFuture, setStickyWhen } from './stickyWhen'
+import { useBuyRules } from './useBuyRules'
 import { WhenField } from './WhenField'
 
 const nowIso = () => new Date().toISOString()
@@ -65,6 +68,12 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
   const [feeText, setFeeText] = useState<string | null>(editing ? (editing.fee ?? '').toString() : null)
   const [taxText, setTaxText] = useState<string | null>(editing ? (editing.tax ?? '').toString() : null)
   const [memo, setMemo] = useState(editing?.memo ?? '')
+  // The timing checklist belongs to the first entry of a planned trade.
+  const setup = p?.setup ?? ''
+  const firstEntry = !!trade?.plan && !editing && isEntry && trade.summary.pnl.entryQty === 0
+  const buyRules = useBuyRules(setup)
+  const checks = firstEntry && buyRules?.length ? buyRules : null
+  const [ticked, setTicked] = useState<Record<string, boolean>>(() => readBuyCheck(trade?.plan?.pre_condition)?.items ?? {})
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -106,6 +115,7 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
         onClose()
       } else if (trade) {
         await addFill(repo, trade.position.id, fill)
+        if (checks) await saveBuyCheck(repo, trade.position.id, { setup, items: answersFor(checks, ticked), at: ts })
         onClose()
       } else {
         const created = await createUnplannedTrade(repo, { ticker: ticker.trim().toUpperCase(), market, direction, fill })
@@ -169,6 +179,8 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
             </label>
           </>
         )}
+        {checks && <BuyChecklist setup={setup} rules={checks} ticked={ticked} onTick={(id, on) => setTicked((t) => ({ ...t, [id]: on }))} />}
+        {firstEntry && !setup && <p className="help">계획에서 셋업을 고르면 매수 직전 체크리스트가 여기에 나옵니다.</p>}
         <div className="field-pair">
           <label className="field">
             <span className="field-label">체결가 ({currency})</span>
@@ -208,6 +220,7 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
             </label>
           </div>
         </details>
+        {checks && <MissingNotice rules={checks} ticked={ticked} />}
         {isEntry && !editing && <EntryRiskNotice />}
         {error && (
           <p className="notice notice-bad" role="alert">

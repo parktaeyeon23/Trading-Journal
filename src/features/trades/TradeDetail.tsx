@@ -1,5 +1,6 @@
 import { stopOutR } from './stopOut'
 import { useState } from 'react'
+import { readBuyCheck } from '../../core/buyChecks'
 import { formatMoney, formatPct, formatPrice } from '../../core/format'
 import { entrySide } from '../../core/pnl'
 import { Chartbook } from '../chartbook/Chartbook'
@@ -10,6 +11,7 @@ import { hrefFor, navigate } from '../../ui/routes'
 import { GradeBadge, PnlText } from '../../ui/TradeBits'
 import { currencyOf, shortDateTime, STATUS_LABEL } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
+import { BuyCheckSummary } from './BuyChecklist'
 import { DeleteSheet } from './DeleteSheet'
 import { FillSheet } from './FillSheet'
 import { PlanSheet } from './PlanSheet'
@@ -39,6 +41,7 @@ export function TradeDetail({ id }: { id: string }) {
   const inSide = entrySide(p.direction)
   const outSide = inSide === 'buy' ? 'sell' : 'buy'
   const close = () => setOpen(null)
+  const buyCheck = readBuyCheck(trade.plan?.pre_condition)
   const hasStages = trade.fills.some((f) => f.pyramid_stage)
 
   return (
@@ -121,6 +124,7 @@ export function TradeDetail({ id }: { id: string }) {
                   <Tile label="RPT · 1R" value={`${trade.plan.rpt_pct ? formatPct(trade.plan.rpt_pct) : '—'} · ${s.oneR ? formatMoney(s.oneR, currency, false) : '—'}`} />
                 </dl>
                 {trade.plan.target_rule && <p className="help">목표·익절: {trade.plan.target_rule}</p>}
+                {buyCheck && <BuyCheckSummary check={buyCheck} />}
               </>
             ) : (
               <p className="help">계획 없이 시작한 트레이드입니다. 지금 계획을 적어도 무계획 진입 표시는 남습니다.</p>

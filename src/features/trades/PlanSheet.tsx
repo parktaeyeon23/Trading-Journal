@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { answersFor, readBuyCheck } from '../../core/buyChecks'
 import { formatMoney, formatPct, formatPrice, parseAmount } from '../../core/format'
 import { PYRAMID_PRESETS, splitStages } from '../../core/pyramid'
 import { useData } from '../../data/dataStore'
@@ -10,6 +11,8 @@ import { EntryRiskNotice } from '../goals/RiskBanner'
 import { Sheet } from '../../ui/Sheet'
 import { currencyOf } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
+import { BuyChecklist } from './BuyChecklist'
+import { useBuyRules } from './useBuyRules'
 
 interface Props {
   /** Editing an existing trade; omit for a new plan. */
@@ -47,11 +50,19 @@ export function PlanSheet({ trade, onClose }: Props) {
   const [targetRule, setTargetRule] = useState(plan?.target_rule ?? '')
   const [preset, setPreset] = useState(pp.preset ?? '50/30/20')
   const [cond, setCond] = useState<Cond>(cond0)
+  const check0 = readBuyCheck(plan?.pre_condition)
+  const [ticked, setTicked] = useState<Record<string, boolean>>(check0?.items ?? {})
+  const setupRules = useBuyRules(setup.trim())
+  // Before the first buy it can always be ticked; afterwards only what was answered at the buy can be corrected.
+  const buyRules = setupRules?.length && (!trade?.fills.length || (!!check0?.at && check0.setup === setup.trim())) ? setupRules : null
+  // Typing a setup that is not a tag; null until the user decides, then as chosen.
+  const [custom, setCustom] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   const tags = useRepoQuery((r) => r.list('Tags'), [], { on: ['Tags'] })
-  const setups = (tags ?? []).filter((t) => t.family === 'setup').map((t) => t.name)
+  const setups = [...new Set((tags ?? []).filter((t) => t.family === 'setup').map((t) => t.name))].sort((a, b) => a.localeCompare(b, 'ko'))
+  const typing = custom ?? (!!tags && !!setup && !setups.includes(setup))
   const reasonTags = (tags ?? []).filter((t) => t.family === 'reason').sort((a, b) => a.name.localeCompare(b.name, 'ko'))
   const reasonIds = new Set(reasonTags.map((t) => t.id))
   // null until the user touches a tag: until then the trade's saved reason tags show (once the Tag rows have loaded).
@@ -101,7 +112,10 @@ export function PlanSheet({ trade, onClose }: Props) {
       risk_amount: risk,
       target_rule: targetRule.trim() || null,
       pyramid_plan: { preset, weights, stages: splitStages(qty, weights) },
-      pre_condition: cond,
+      pre_condition: {
+        ...cond,
+        buy_check: buyRules ? { setup: setup.trim(), items: answersFor(buyRules, ticked), at: check0?.at ?? null } : (check0 ?? undefined),
+      },
     }
     const posFields = {
       ticker: ticker.trim().toUpperCase(),
@@ -161,28 +175,50 @@ export function PlanSheet({ trade, onClose }: Props) {
             <input className="input" value={tickerName} onChange={(e) => setTickerName(e.target.value)} placeholder={market === 'KR' ? '한미반도체' : 'Credo Technology'} />
           </label>
         </div>
-        <div className="field-pair">
-          <label className="field">
-            <span className="field-label">셋업 *</span>
-            <input className="input" list="setup-options" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="VCP 돌파" />
-            <datalist id="setup-options">
-              {setups.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
-          </label>
-          <label className="field">
-            <span className="field-label">시장 국면</span>
-            <select className="input" value={regime ?? ''} onChange={(e) => setRegime(e.target.value as Position['regime'])}>
-              <option value="">선택 안 함</option>
-              {REGIMES.map((r) => (
-                <option key={r.v} value={r.v}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="field">
+          <span className="field-label" id="setup-label">
+            셋업 *
+          </span>
+          <div className="row wrap" role="group" aria-labelledby="setup-label">
+            {setups.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className="pill"
+                aria-pressed={!typing && setup === s}
+                onClick={() => {
+                  setCustom(false)
+                  setSetup(s)
+                }}
+              >
+                {s}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="pill pill-dashed"
+              aria-pressed={typing}
+              onClick={() => {
+                setCustom(true)
+                if (setups.includes(setup)) setSetup('')
+              }}
+            >
+              직접 입력
+            </button>
+          </div>
+          {typing && <input className="input" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="셋업 이름" aria-label="셋업 직접 입력" />}
         </div>
+        <label className="field">
+          <span className="field-label">시장 국면</span>
+          <select className="input" value={regime ?? ''} onChange={(e) => setRegime(e.target.value as Position['regime'])}>
+            <option value="">선택 안 함</option>
+            {REGIMES.map((r) => (
+              <option key={r.v} value={r.v}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="field">
           <span className="field-label">진입 근거 (thesis) *</span>
           <input className="input" value={thesis} onChange={(e) => setThesis(e.target.value)} placeholder="3주 수축 후 피벗 돌파, 거래량 2배 이상이면 진입" />
@@ -256,6 +292,12 @@ export function PlanSheet({ trade, onClose }: Props) {
             </div>
           ))}
         </fieldset>
+        {(buyRules || !hasFills) && <BuyChecklist setup={setup.trim()} rules={buyRules ?? []} ticked={ticked} onTick={(id, on) => setTicked((t) => ({ ...t, [id]: on }))} />}
+        {buyRules && !hasFills && (
+          <p className="help" style={{ margin: 0 }}>
+            아직 확인할 수 없는 항목은 비워 두세요. + {direction === 'long' ? '매수' : '매도'}를 누르면 이어서 체크합니다.
+          </p>
+        )}
         {!trade && <EntryRiskNotice />}
         {error && (
           <p className="notice notice-bad" role="alert">

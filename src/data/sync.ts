@@ -33,6 +33,8 @@ export interface SyncEngineOptions {
   /** Background syncs only run while the app is on screen. */
   isVisible?: () => boolean
   now?: () => Date
+  /** Runs after every successful sync, when this device has caught up with the server. */
+  onSynced?: () => Promise<void>
 }
 
 /** Ops per request — keeps each Apps Script execution short. */
@@ -74,6 +76,7 @@ export class SyncEngine {
       isOnline: opts.isOnline ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine)),
       isVisible: opts.isVisible ?? (() => (typeof document === 'undefined' ? true : document.visibilityState !== 'hidden')),
       now: opts.now ?? (() => new Date()),
+      onSynced: opts.onSynced ?? (async () => {}),
     }
   }
 
@@ -165,6 +168,8 @@ export class SyncEngine {
     await this.refreshStatus({ state: 'syncing' })
     try {
       const report = await this.pushThenPull(this.adapter)
+      // Its own failure must not turn a finished sync into an error; it runs again next time.
+      await this.opts.onSynced().catch((err) => console.error('onSynced', err))
       this.failures = 0
       const at = this.opts.now().toISOString()
       await this.repo.setMeta(META_LAST_SYNC_AT, at)

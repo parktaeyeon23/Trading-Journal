@@ -139,7 +139,7 @@ describe('defaults', () => {
     await ensureDefaults(repo)
     expect((await repo.get('Tags', 'tag-mistake-fomo'))!.deleted).toBe(true)
     const rules = await repo.list('Rules')
-    expect(rulesForSetup(rules, '눌림목').map((r) => r.text)).toContain('1·2차 눌림만 (3차 눌림 제외)')
+    expect(rulesForSetup(rules, 'Pullback').map((r) => r.text)).toContain('1·2차 눌림만 (3차 눌림 제외)')
     expect(rulesForSetup(rules, null)).toEqual([])
   })
 })

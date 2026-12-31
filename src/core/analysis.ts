@@ -26,6 +26,8 @@ export interface AnaTrade {
   /** Emotion tags (any phase). */
   emotionTagIds: string[]
   checklist: Record<string, boolean> | null
+  /** "매수 직전" answers saved at the first buy; null when it was not used. */
+  buyChecks: Record<string, boolean> | null
   entryDate: string
   exitDate: string
   /** Calendar days from first entry to last exit (0 = same day). */
@@ -55,6 +57,7 @@ export interface AnaTradeInput {
   grade?: string | null
   noPlan?: boolean
   checklist?: Record<string, boolean> | null
+  buyChecks?: Record<string, boolean> | null
   tags: { tagId: string; phase?: string | null }[]
   fills: PnlFill[]
   oneR: number | null
@@ -93,6 +96,7 @@ export function buildAnaTrade(t: AnaTradeInput): AnaTrade | null {
     tagIds: t.tags.filter((x) => !x.phase).map((x) => x.tagId),
     emotionTagIds: t.tags.filter((x) => x.phase).map((x) => x.tagId),
     checklist: t.checklist ?? null,
+    buyChecks: t.buyChecks ?? null,
     entryDate,
     exitDate,
     holdDays: Math.round((Date.parse(exitDate) - Date.parse(entryDate)) / DAY),

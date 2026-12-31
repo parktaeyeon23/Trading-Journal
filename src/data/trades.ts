@@ -3,6 +3,7 @@
  * the status always follows the fills.
  */
 import { pyramidState } from '../core/pyramid'
+import type { BuyCheck } from '../core/buyChecks'
 import { compareFills, entrySide, positionPnl } from '../core/pnl'
 import { deriveStatus, summarizeTrade, type TradeSummary } from '../core/trade'
 import { cachedRead } from './readCache'
@@ -16,7 +17,7 @@ export const DONT_RULES = '__dont__'
 
 const DEFAULT_TAGS: { id: string; family: Tag['family']; name: string }[] = [
   { id: 'tag-setup-vcp', family: 'setup', name: 'VCP 돌파' },
-  { id: 'tag-setup-pullback', family: 'setup', name: '눌림목' },
+  { id: 'tag-setup-pullback', family: 'setup', name: 'Pullback' },
   { id: 'tag-setup-ep', family: 'setup', name: 'EP' },
   { id: 'tag-mistake-chase', family: 'mistake', name: '추격매수' },
   { id: 'tag-mistake-late-stop', family: 'mistake', name: '손절 지연' },
@@ -39,12 +40,11 @@ const DEFAULT_TAGS: { id: string; family: Tag['family']; name: string }[] = [
   { id: 'tag-reason-ma', family: 'reason', name: '이평선 지지' },
 ]
 
+/** The buy-timing rules are added by upgradeSetups (setups.ts), once per account. */
 const DEFAULT_RULES: { id: string; setup: string; text: string }[] = [
   { id: 'rule-vcp-volume', setup: 'VCP 돌파', text: '돌파일 거래량 50일 평균 2배 이상' },
   { id: 'rule-vcp-regime', setup: 'VCP 돌파', text: '추세장 국면에서만 신규 진입' },
-  { id: 'rule-pullback-count', setup: '눌림목', text: '1·2차 눌림만 (3차 눌림 제외)' },
-  { id: 'rule-pullback-confirm', setup: '눌림목', text: '반등 확인 후 진입, 실패 시 빠른 손절' },
-  { id: 'rule-ep-gap', setup: 'EP', text: '갭 상승과 거래량 급증 동반' },
+  { id: 'rule-pullback-count', setup: 'Pullback', text: '1·2차 눌림만 (3차 눌림 제외)' },
 ]
 
 /**
@@ -206,6 +206,19 @@ export async function updatePlan(repo: LocalRepo, position: Position, plan: Plan
     await repo.put('Plans', { ...changes.plan, id: plan?.id, position_id: position.id })
     // Adding a plan to a no-plan trade does not erase the fact it started without one.
   }
+}
+
+/** Keeps the "매수 직전" answers with the plan, next to the pre-market condition. */
+export async function saveBuyCheck(repo: LocalRepo, positionId: string, check: BuyCheck): Promise<void> {
+  const t = await loadTrade(repo, positionId)
+  if (!t?.plan) return
+  await repo.put('Plans', { id: t.plan.id, pre_condition: { ...(t.plan.pre_condition as object | null), buy_check: check } })
+}
+
+/** Moves every trade (deleted ones too, they can be restored) and rule from one setup name to another. */
+export async function renameSetup(repo: LocalRepo, from: string, to: string): Promise<void> {
+  for (const r of await repo.list('Rules')) if (r.setup === from) await repo.put('Rules', { id: r.id, setup: to })
+  for (const p of await repo.list('Positions', { includeDeleted: true })) if (p.setup === from) await repo.put('Positions', { id: p.id, setup: to })
 }
 
 export interface FillInput {

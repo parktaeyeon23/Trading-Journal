@@ -22,6 +22,7 @@ import {
   type ResultFilter,
   type Val,
 } from '../../core/analysis'
+import { ruleGaps } from '../../core/buyChecks'
 import { addDays } from '../../core/calendar'
 import { amountText, breakdownTitle, resultHeadline, sides, sidesTitle, type StripRow } from '../../core/story'
 import { formatCompact, formatMoney, formatPct, formatR, formatSignedPct } from '../../core/format'
@@ -175,11 +176,13 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
       mistakesR: mistakeCost(shown, mistakeIds, valR),
       mistakesMoney: mistakeCost(shown, mistakeIds, moneyVal),
       gaps: adherenceGap(shown, valR),
+      timing: ruleGaps(shown, base.ruleMeta, valR),
       plan: planDeviation(shown),
       exits: exitEfficiency(shown),
     }
-  }, [shown, tab, val, moneyVal, account, base.tags])
+  }, [shown, tab, val, moneyVal, account, base.tags, base.ruleMeta])
 
+  const ruleText = useMemo(() => new Map(base.rules.map((r) => [r.id, r.text])), [base.rules])
   const tagName = useMemo(() => new Map(base.tags.map((t) => [t.id, t.name])), [base.tags])
   const rowLabel = (k: string) => (tab === 'reason' ? (tagName.get(k) ?? k) : tab === 'regime' ? (REGIME_LABEL[k] ?? k) : tab === 'weekday' ? `${k}요일 진입` : k)
   const nameOf = (id: string) => {
@@ -350,7 +353,7 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
                 </option>
               ))}
             </select>
-            <input className="input input-small" value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="KR 눌림목 A등급" aria-label="뷰 이름" />
+            <input className="input input-small" value={viewName} onChange={(e) => setViewName(e.target.value)} placeholder="KR Pullback A등급" aria-label="뷰 이름" />
             <button
               type="button"
               className="btn btn-secondary btn-small"
@@ -549,6 +552,43 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
               </p>
             </Section>
           </div>
+
+          <Section id="sec-timing" title="매수 타이밍 항목별 성적">
+            {view.timing.length ? (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>셋업 · 항목</th>
+                      <th className="r">충족 (기대값)</th>
+                      <th className="r">미충족 (기대값)</th>
+                      <th className="r">차이</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {view.timing.map((g) => (
+                      <tr key={`${g.setup}|${g.ruleId}`}>
+                        <td className="timing-item">
+                          <span className="faint">{g.setup}</span> {ruleText.get(g.ruleId) ?? '삭제한 항목'}
+                        </td>
+                        {([g.kept, g.broke] as const).map((x, i) => (
+                          <td key={i} className="num r">
+                            {x.expectancy === null ? '—' : formatR(x.expectancy, 2)} <span className="faint">({x.count})</span>
+                          </td>
+                        ))}
+                        <td className={`num r ${g.gap === null ? 'faint' : g.gap > 0 ? 'profit' : 'loss'}`}>{g.gap === null ? '—' : formatR(g.gap, 2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="help">매수 직전 체크리스트를 쓴 청산 트레이드가 아직 없습니다.</p>
+            )}
+            <p className="help" style={{ margin: 0 }}>
+              항목마다 충족하고 산 트레이드와 충족하지 않고 산 트레이드의 평균 R입니다. 괄호는 건수이고, 한쪽이 10건보다 적으면 우연일 수 있습니다.
+            </p>
+          </Section>
 
           <div className="analysis-two">
             <Section id="sec-plan" title="계획 대비 실행">

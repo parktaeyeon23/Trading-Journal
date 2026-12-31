@@ -1448,6 +1448,67 @@ a.btn-primary:hover {
   flex: 1;
   font-size: 14px;
 }
+/* 매수 직전 checklist: the whole row is the touch target. */
+.buy-checks {
+  border: 2px solid var(--brand);
+  margin: 0;
+  padding: 4px 14px 8px;
+  min-width: 0;
+}
+.buy-checks legend {
+  padding: 0 6px;
+  color: var(--text);
+}
+.buy-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--touch);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--divider);
+  cursor: pointer;
+}
+.buy-check:last-child {
+  border-bottom: 0;
+}
+.buy-check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+.buy-summary ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+.buy-summary li {
+  display: flex;
+  gap: 8px;
+}
+.buy-summary li.missed {
+  color: var(--text-faint);
+}
+.buy-summary .mark {
+  flex: none;
+  width: 14px;
+  font-weight: 700;
+}
+.rule-kind {
+  flex-basis: 100%;
+  display: flex;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.timing-item {
+  min-width: 180px;
+  white-space: normal;
+}
 .grade-line {
   display: flex;
   align-items: center;
@@ -1484,12 +1545,19 @@ a.btn-primary:hover {
   min-height: 44px;
   border-bottom: 1px solid var(--divider);
   font-size: 14px;
+  flex-wrap: wrap;
 }
 .edit-list li.inactive .link-btn {
   color: var(--text-faint);
   text-decoration: line-through;
 }
+.edit-list .link-btn {
+  flex: 1;
+  min-width: 0;
+}
 .edit-list .input {
+  flex: 1;
+  min-width: 0;
   min-height: 36px;
 }
 .link-btn {

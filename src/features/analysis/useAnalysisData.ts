@@ -1,11 +1,13 @@
 import { buildAnaTrade, type AnaTrade } from '../../core/analysis'
+import { readBuyCheck, type RuleMetaMap } from '../../core/buyChecks'
 import type { Bar } from '../../core/risk'
 import { cacheSymbolOf } from '../../data/barBackfill'
 import type { LocalRepo } from '../../data/repo'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
 import { cachedRead } from '../../data/readCache'
+import { readRuleMeta } from '../../data/setups'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
-import type { Tag } from '../../data/types'
+import type { Rule, Tag } from '../../data/types'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { FX_SYMBOL } from '../calendar/useCalendarData'
 
@@ -16,23 +18,28 @@ export interface AnalysisBase {
   /** Every bundle (open ones too) — for the bar backfill and reconciliation. */
   allBundles: TradeBundle[]
   tags: Tag[]
+  /** Deleted and switched-off rules too: old answers still need their text. */
+  rules: Rule[]
+  ruleMeta: RuleMetaMap
   accountKR: number | null
   accountUS: number | null
   usdkrw: Record<string, number>
 }
 
-/** Shared until trades, market data, tags or settings change. */
-export const ANALYSIS_BASE_ENTITIES = [...TRADE_ENTITIES, 'MarketCache', 'Tags', 'Settings'] as const
+/** Shared until trades, market data, tags, rules or settings change. */
+export const ANALYSIS_BASE_ENTITIES = [...TRADE_ENTITIES, 'MarketCache', 'Tags', 'Rules', 'Settings'] as const
 
 export function loadAnalysisBase(repo: LocalRepo): Promise<AnalysisBase> {
   return cachedRead(repo, 'analysisBase', ANALYSIS_BASE_ENTITIES, readBase)
 }
 
 async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
-  const [bundles, fx, tags, accountKR, accountUS] = await Promise.all([
+  const [bundles, fx, tags, rules, ruleMeta, accountKR, accountUS] = await Promise.all([
     loadAllTrades(repo),
     repo.listSymbol(FX_SYMBOL),
     repo.list('Tags'),
+    repo.list('Rules', { includeDeleted: true }),
+    readRuleMeta(repo),
     readSetting<number | null>(repo, SETTING_KEYS.accountSize('KR'), null),
     readSetting<number | null>(repo, SETTING_KEYS.accountSize('US'), null),
   ])
@@ -43,6 +50,7 @@ async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
   const bars = new Map<string, Bar[]>(await Promise.all(symbols.map(async (s) => [s, await repo.listSymbol(s)] as [string, Bar[]])))
   const trades: AnaTrade[] = []
   for (const t of bundles) {
+    const buy = readBuyCheck(t.plan?.pre_condition)
     const a = buildAnaTrade({
       id: t.position.id,
       market: t.position.market,
@@ -52,6 +60,7 @@ async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
       grade: t.review?.grade,
       noPlan: t.position.no_plan,
       checklist: (t.review?.checklist ?? null) as Record<string, boolean> | null,
+      buyChecks: buy?.at && buy.setup === (t.position.setup ?? null) ? buy.items : null,
       tags: t.tags.map((x) => ({ tagId: x.tag_id, phase: x.phase })),
       fills: t.fills,
       oneR: t.summary.oneR,
@@ -64,7 +73,7 @@ async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
     })
     if (a) trades.push(a)
   }
-  return { trades, bundles: new Map(bundles.map((b) => [b.position.id, b])), allBundles: bundles, tags, accountKR, accountUS, usdkrw }
+  return { trades, bundles: new Map(bundles.map((b) => [b.position.id, b])), allBundles: bundles, tags, rules, ruleMeta, accountKR, accountUS, usdkrw }
 }
 
 /** Rebuilt only when local data changes; filters work on this in memory. */

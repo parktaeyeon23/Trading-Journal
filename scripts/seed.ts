@@ -50,7 +50,7 @@ const base = (p: string, at: string) => ({ id: id(p), created_at: at, updated_at
 
 const KR = ['005930', '000660', '042700', '247540', '086520', '196170', '058470', '039030']
 const US = ['CRDO', 'NVDA', 'ANET', 'CELH', 'PLTR', 'APP', 'HIMS', 'RKLB']
-const SETUPS = ['VCP 돌파', '눌림목', 'EP']
+const SETUPS = ['VCP 돌파', 'Pullback', 'EP']
 const MISTAKES = ['tag-mistake-chase', 'tag-mistake-late-stop', 'tag-mistake-early-exit', 'tag-mistake-oversize', 'tag-mistake-fomo']
 
 const REASONS = ['tag-reason-volume', 'tag-reason-rs', 'tag-reason-tight', 'tag-reason-earnings', 'tag-reason-theme', 'tag-reason-ma']

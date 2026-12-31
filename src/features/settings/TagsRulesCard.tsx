@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { inListOrder } from '../../core/buyChecks'
 import { useData } from '../../data/dataStore'
+import { readRuleMeta, writeRuleMeta } from '../../data/setups'
 import { DONT_RULES } from '../../data/trades'
 import type { Tag } from '../../data/types'
 import { useRepoQuery } from '../../ui/useRepoQuery'
@@ -60,18 +62,23 @@ export function TagsCard() {
 
 export function RulesCard() {
   const repo = useData((s) => s.repo)
-  const data = useRepoQuery(async (r) => ({ rules: await r.list('Rules'), setups: (await r.list('Tags')).filter((t) => t.family === 'setup').map((t) => t.name) }), [], { on: ['Rules', 'Tags'] })
+  const data = useRepoQuery(async (r) => ({ rules: await r.list('Rules'), setups: (await r.list('Tags')).filter((t) => t.family === 'setup').map((t) => t.name), meta: await readRuleMeta(r) }), [], { on: ['Rules', 'Tags', 'Settings'] })
   const [setup, setSetup] = useState<string>('')
   const [text, setText] = useState('')
   if (!data) return null
-  const options = [...data.setups.sort((a, b) => a.localeCompare(b, 'ko')), DONT_RULES]
+  const options = [...[...new Set(data.setups)].sort((a, b) => a.localeCompare(b, 'ko')), DONT_RULES]
   const current = options.includes(setup) ? setup : options[0]
-  const list = data.rules.filter((r) => r.setup === current)
+  const { meta } = data
+  const list = inListOrder(
+    data.rules.filter((r) => r.setup === current).sort((a, b) => (a.created_at < b.created_at ? -1 : 1)),
+    meta,
+  )
 
   async function add() {
     const t = text.trim()
     if (!repo || !t) return
-    await repo.put('Rules', { setup: current, text: t, active: true })
+    const rule = await repo.put('Rules', { setup: current, text: t, active: true })
+    if (current !== DONT_RULES) await writeRuleMeta(repo, rule.id, { buy: true, must: true, sort: Math.max(-1, ...list.map((r) => meta[r.id]?.sort ?? -1)) + 1 })
     setText('')
   }
 
@@ -92,7 +99,7 @@ export function RulesCard() {
       <p className="help" style={{ margin: 0 }}>
         {current === DONT_RULES
           ? '복기의 "다음 행동 규칙"에서 승격한 항목입니다. 노트의 장전 체크에 표시됩니다.'
-          : `"${current}" 셋업 트레이드를 복기할 때 공통 3개 항목(진입가·사이즈·손절)에 더해 체크합니다. 끈 규칙은 새 복기에 나오지 않습니다.`}
+          : `"매수 직전"을 켠 규칙은 "${current}" 계획과 매수 화면에 나오고, 복기에 이어집니다. 끄면 복기에서만 묻습니다. 가점은 등급에 넣지 않습니다.`}
       </p>
       <ul className="edit-list">
         {list.map((r) => (
@@ -104,7 +111,20 @@ export function RulesCard() {
             onRename={(v) => repo?.put('Rules', { id: r.id, text: v })}
             onDelete={() => repo?.remove('Rules', r.id)}
             confirmText="이 규칙을 삭제할까요?"
-          />
+          >
+            {current !== DONT_RULES && (
+              <span className="rule-kind">
+                <button type="button" className="pill" aria-pressed={!!meta[r.id]?.buy} aria-label={`${r.text} 매수 직전`} onClick={() => repo && void writeRuleMeta(repo, r.id, meta[r.id]?.buy ? { buy: false } : { buy: true, must: meta[r.id]?.must ?? true })}>
+                  매수 직전
+                </button>
+                {meta[r.id]?.buy && (
+                  <button type="button" className="pill" aria-pressed={!!meta[r.id].must} aria-label={`${r.text} 필수`} onClick={() => repo && void writeRuleMeta(repo, r.id, { must: !meta[r.id].must })}>
+                    {meta[r.id].must ? '필수' : '가점'}
+                  </button>
+                )}
+              </span>
+            )}
+          </EditableRow>
         ))}
         {!list.length && <li className="help">아직 없습니다.</li>}
       </ul>
@@ -125,6 +145,7 @@ function EditableRow(props: {
   onRename: (v: string) => unknown
   onDelete: () => unknown
   confirmText: string
+  children?: ReactNode
 }) {
   const [editing, setEditing] = useState(false)
   const [v, setV] = useState(props.value)
@@ -146,6 +167,7 @@ function EditableRow(props: {
       <button type="button" className="icon-btn small-icon push-right" aria-label="삭제" onClick={() => window.confirm(props.confirmText) && props.onDelete()}>
         ✕
       </button>
+      {props.children}
     </li>
   )
 }

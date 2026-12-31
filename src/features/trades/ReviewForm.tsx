@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { inListOrder, isPlusOnly, readBuyCheck } from '../../core/buyChecks'
 import { gradeExecution, type GradeBands } from '../../core/grade'
 import { autoChecks, BUILTIN_CHECK_LABELS, BUILTIN_CHECKS } from '../../core/trade'
 import { exitChartCount } from '../../data/charts'
 import { useData } from '../../data/dataStore'
+import { readRuleMeta } from '../../data/setups'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
 import { rulesForSetup, saveReview, type TradeBundle } from '../../data/trades'
 import type { Tag } from '../../data/types'
@@ -22,20 +24,27 @@ export function ReviewForm({ trade }: { trade: TradeBundle }) {
   const uploads = useData((s) => s.uploads)
   const pending = useRepoQuery(async () => (uploads ? uploads.list(trade.position.id) : []), [uploads, trade.position.id], { on: [], uploads: true })
   const data = useRepoQuery(
-    async (r) => ({
-      rules: rulesForSetup(await r.list('Rules'), trade.position.setup),
-      tags: await r.list('Tags'),
-      bands: await readSetting<GradeBands>(r, SETTING_KEYS.gradeBands, { A: 1, B: 0.8, C: 0.6 }),
-    }),
+    async (r) => {
+      const meta = await readRuleMeta(r)
+      return {
+        // Plus items were a note at the buy, not a rule to keep: they never lower the grade.
+        rules: inListOrder(rulesForSetup(await r.list('Rules'), trade.position.setup), meta).filter((x) => !isPlusOnly(meta[x.id])),
+        tags: await r.list('Tags'),
+        bands: await readSetting<GradeBands>(r, SETTING_KEYS.gradeBands, { A: 1, B: 0.8, C: 0.6 }),
+      }
+    },
     [trade.position.setup],
     { on: ['Rules', 'Tags', 'Settings'] },
   )
 
   const auto = autoChecks({ direction: trade.position.direction, originalStop: trade.position.original_stop, plan: trade.plan, fills: trade.fills })
+  const bought = readBuyCheck(trade.plan?.pre_condition)
+  const atBuy: Record<string, boolean> = bought?.at ? bought.items : {}
   const saved = (trade.review?.checklist ?? null) as Record<string, boolean> | null
   const [checks, setChecks] = useState<Record<string, boolean>>(() => {
     if (saved) return { ...saved }
-    const init: Record<string, boolean> = {}
+    // Already answered when buying; still changeable here.
+    const init: Record<string, boolean> = { ...atBuy }
     for (const [k, v] of Object.entries(auto)) if (v !== null) init[k] = v
     return init
   })
@@ -99,6 +108,7 @@ export function ReviewForm({ trade }: { trade: TradeBundle }) {
             <span className="check-label">
               {i.label}
               {i.auto !== null && <span className="chip chip-auto">자동 {i.auto ? '통과' : '미통과'}</span>}
+              {i.id in atBuy && <span className="chip chip-auto">매수 때 {atBuy[i.id] ? '충족' : '미충족'}</span>}
             </span>
             <div className="seg seg-small" role="group" aria-label={i.label}>
               <button type="button" aria-pressed={checks[i.id] === true} onClick={() => setChecks({ ...checks, [i.id]: true })}>
