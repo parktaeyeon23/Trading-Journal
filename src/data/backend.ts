@@ -83,8 +83,8 @@ export interface BackendAdapter {
   uploadImage(req: UploadImageRequest): Promise<BaseRow>
   /** Daily bars for a date window, cached server-side in MarketCache (synced to every device). */
   getBars(symbol: string, market: 'KR' | 'US', from: string, to: string): Promise<{ cacheSymbol: string; count: number }>
-  /** Bars with volume for a chart picture; not cached anywhere. Intraday only for recent sessions. */
-  getChartBars(symbol: string, market: 'KR' | 'US', from: string, to: string, interval: ChartInterval): Promise<ChartBarsResult>
+  /** Bars with volume for a chart picture; not cached anywhere. Intraday only for recent sessions; `extended` adds pre-market and after-hours bars. */
+  getChartBars(symbol: string, market: 'KR' | 'US', from: string, to: string, interval: ChartInterval, extended?: boolean): Promise<ChartBarsResult>
 }
 
 export type ChartInterval = '1d' | '5m' | '15m' | '60m'
@@ -103,6 +103,8 @@ export interface ChartBar {
 
 export interface ChartBarsResult {
   interval: ChartInterval
+  /** Pre-market and after-hours bars are included. A backend deployed before 1.12.0 never says so. */
+  extended: boolean
   /** Exchange offset from UTC in seconds (for showing intraday times in exchange time). */
   gmtoffset: number
   bars: ChartBar[]

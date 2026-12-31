@@ -106,9 +106,9 @@ export class GasAdapter implements BackendAdapter {
     return { symbol: r.symbol, cacheSymbol: r.cacheSymbol, name: r.name, currency: r.currency, price: r.price, asOf: r.asOf, bars: r.bars }
   }
 
-  async getChartBars(symbol: string, market: 'KR' | 'US', from: string, to: string, interval: ChartInterval): Promise<ChartBarsResult> {
-    const r = await this.call<ChartBarsResult>('getChartBars', { symbol, market, from, to, interval })
-    return { interval: r.interval, gmtoffset: r.gmtoffset, bars: r.bars }
+  async getChartBars(symbol: string, market: 'KR' | 'US', from: string, to: string, interval: ChartInterval, extended = false): Promise<ChartBarsResult> {
+    const r = await this.call<ChartBarsResult>('getChartBars', { symbol, market, from, to, interval, ...(extended ? { extended } : {}) })
+    return { interval: r.interval, extended: r.extended === true, gmtoffset: r.gmtoffset, bars: r.bars }
   }
 
   async getBars(symbol: string, market: 'KR' | 'US', from: string, to: string) {

@@ -159,6 +159,19 @@ describe('getChartBars', () => {
     expect(api({ action: 'pullAll' }).data.MarketCache ?? []).toHaveLength(0)
   })
 
+  it('adds pre-market and after-hours bars only when asked, and says so', () => {
+    gas.http.routes.set(YAHOO + 'CRDO', chart('CRDO', -14400, [['2026-10-07', 73, 75, 72, 74]]))
+    const req = { action: 'getChartBars', symbol: 'CRDO', market: 'US', from: '2026-10-07', to: '2026-10-07' }
+    expect(api({ ...req, interval: '5m' }).extended).toBe(false)
+    expect(gas.http.requests.at(-1)).not.toMatch(/includePrePost/)
+    expect(api({ ...req, interval: '5m', extended: true }).extended).toBe(true)
+    expect(gas.http.requests.at(-1)).toMatch(/interval=5m&includePrePost=true/)
+    // Daily bars have no extended version, and other quotes never ask for it.
+    expect(api({ ...req, interval: '1d', extended: true }).extended).toBe(false)
+    api({ action: 'getQuote', symbol: 'CRDO', market: 'US' })
+    expect(gas.http.requests.at(-1)).not.toMatch(/includePrePost/)
+  })
+
   it('explains missing intraday data and refuses bad requests', () => {
     gas.http.routes.set(YAHOO + 'CRDO', chart('CRDO', -14400, [['2026-10-06', 72, 74, 71, 73]]))
     const old = api({ action: 'getChartBars', symbol: 'CRDO', market: 'US', from: '2026-08-01', to: '2026-08-01', interval: '5m' })

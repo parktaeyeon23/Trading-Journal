@@ -2,7 +2,7 @@
  * Data for the automatic chartbook pictures — pure. Which charts a trade can
  * get, over which windows, and the indicator lines on them.
  */
-import { addDays, tradeDate, type CalMarket } from './calendar'
+import { addDays, tradeDate, zoneOffsetSec, type CalMarket } from './calendar'
 import { postChartDue } from './charts'
 import { compareFills, entrySide, type PnlFill } from './pnl'
 import type { Direction } from './sizing'
@@ -72,6 +72,49 @@ export function sessionVwap(bars: VwapBar[]): (number | null)[] {
     out.push(vol > 0 ? pv / vol : null)
   }
   return out
+}
+
+// ---------- sessions ----------
+
+/** Length of the bars on the entry-day chart. */
+export const BAR_SECONDS = 300
+
+/** 'closed' = no bars exist then: nights and weekends, and the US overnight market (20:00–04:00 New York). */
+export type Session = 'pre' | 'regular' | 'post' | 'closed'
+
+/** Session of an instant by the exchange's clock (holidays and half days are not known). */
+export function sessionOf(epochSec: number, market: CalMarket): Session {
+  const local = new Date((Math.floor(epochSec) + zoneOffsetSec(epochSec, market)) * 1000)
+  const day = local.getUTCDay()
+  const m = local.getUTCHours() * 60 + local.getUTCMinutes()
+  if (day === 0 || day === 6) return 'closed'
+  // KR ends with the 15:30 closing auction.
+  if (market === 'KR') return m >= 540 && m <= 930 ? 'regular' : 'closed'
+  if (m >= 570 && m < 960) return 'regular'
+  if (m >= 240 && m < 570) return 'pre'
+  return m >= 960 && m < 1200 ? 'post' : 'closed'
+}
+
+/** Extended sessions a day's chart needs: only those with a fill in them. */
+export function extendedSessions(fills: Pick<PnlFill, 'ts'>[], market: CalMarket, date: string): Session[] {
+  const on = new Set(fills.filter((f) => tradeDate(f.ts, market) === date).map((f) => sessionOf(Date.parse(f.ts) / 1000, market)))
+  return (['pre', 'post'] as const).filter((s) => on.has(s))
+}
+
+/** Fills of a day whose time has no bar, so the chart can only mention them. */
+export function fillsWithoutBar<F extends Pick<PnlFill, 'ts'>>(fills: F[], market: CalMarket, date: string, bars: { t: number }[]): F[] {
+  return fills.filter((f) => {
+    const sec = Date.parse(f.ts) / 1000
+    return tradeDate(f.ts, market) === date && !bars.some((b) => b.t <= sec && sec < b.t + BAR_SECONDS)
+  })
+}
+
+/** VWAP of the regular session only, whatever other bars are on the chart. */
+export function regularVwap(bars: (VwapBar & { t: number })[], market: CalMarket): (number | null)[] {
+  const regular = bars.map((b) => sessionOf(b.t, market) === 'regular')
+  const v = sessionVwap(bars.filter((_, i) => regular[i]))
+  let k = 0
+  return regular.map((r) => (r ? v[k++] : null))
 }
 
 // ---------- which charts ----------

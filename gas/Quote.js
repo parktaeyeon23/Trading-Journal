@@ -55,10 +55,11 @@ var CHART_INTERVALS = { '1d': 800, '5m': 7, '15m': 7, '60m': 30 }
  * Bars with volume for drawing a chart picture (not cached: the picture is what
  * gets kept). Intraday bars exist only for recent sessions (Yahoo keeps 5m for
  * about 60 days); older windows answer quote_not_found.
- * Request: { action: "getChartBars", symbol, market: "KR"|"US", from, to, interval: "1d"|"5m"|"15m"|"60m" }
- * Response: { ok, interval, gmtoffset, bars: [{ t, date, open, high, low, close, volume }] }
+ * Request: { action: "getChartBars", symbol, market: "KR"|"US", from, to, interval: "1d"|"5m"|"15m"|"60m", extended?: true }
+ *   extended = also pre-market and after-hours bars (US 04:00–20:00; there are none for the overnight market).
+ * Response: { ok, interval, extended, gmtoffset, bars: [{ t, date, open, high, low, close, volume }] }
  */
-function getChartBars_(symbol, market, from, to, interval) {
+function getChartBars_(symbol, market, from, to, interval, extended) {
   if (typeof symbol !== 'string' || !symbol.trim()) throw apiError_('bad_request', 'symbol is required.')
   if (market !== 'KR' && market !== 'US') throw apiError_('bad_request', 'market must be KR or US.')
   if (!CHART_INTERVALS[interval]) throw apiError_('bad_request', 'interval must be 1d, 5m, 15m or 60m.')
@@ -67,16 +68,17 @@ function getChartBars_(symbol, market, from, to, interval) {
   var p1 = Date.parse(from + 'T00:00:00Z') / 1000 - 86400
   var p2 = Date.parse(to + 'T00:00:00Z') / 1000 + 2 * 86400
   if ((p2 - p1) / 86400 > CHART_INTERVALS[interval] + 3) throw apiError_('bad_request', 'window is too long for ' + interval + '.')
+  var withExtended = extended === true && interval !== '1d'
   var candidates = yahooSymbols_(symbol.trim().toUpperCase(), market)
   var data = null
-  for (var i = 0; i < candidates.length && !data; i++) data = fetchDailyBars_(candidates[i], { period1: p1, period2: p2 }, interval)
+  for (var i = 0; i < candidates.length && !data; i++) data = fetchDailyBars_(candidates[i], { period1: p1, period2: p2 }, interval, withExtended)
   var bars = data
     ? data.bars.filter(function (b) {
         return b.date >= from && b.date <= to
       })
     : []
   if (!bars.length) throw apiError_('quote_not_found', interval === '1d' ? '시세를 찾지 못했습니다: ' + symbol : '이 날짜의 분봉이 없습니다 (Yahoo는 분봉을 약 60일만 보관): ' + symbol + ' ' + from)
-  return { ok: true, interval: interval, gmtoffset: data.gmtoffset, bars: bars }
+  return { ok: true, interval: interval, extended: withExtended, gmtoffset: data.gmtoffset, bars: bars }
 }
 
 function getQuote_(symbol, market, range) {
@@ -120,9 +122,9 @@ function yahooSymbols_(symbol, market) {
  *   null when the source has no such symbol; throws quote_failed when the source is unreachable.
  */
 /** @param {string|{period1: number, period2: number}=} range a Yahoo range ('3mo') or an epoch-second window. */
-function fetchDailyBars_(yahooSymbol, range, interval) {
+function fetchDailyBars_(yahooSymbol, range, interval, extended) {
   var span = range && typeof range === 'object' ? 'period1=' + Math.floor(range.period1) + '&period2=' + Math.floor(range.period2) : 'range=' + (range || QUOTE_RANGE)
-  var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?' + span + '&interval=' + (interval || '1d')
+  var url = 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol) + '?' + span + '&interval=' + (interval || '1d') + (extended ? '&includePrePost=true' : '')
   var res
   try {
     res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0' } })

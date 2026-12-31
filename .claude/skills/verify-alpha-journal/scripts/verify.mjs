@@ -37,11 +37,12 @@ const field = (scope, name) => scope.getByLabel(name, { exact: false }).first()
 const btn = (scope, name, exact = true) => scope.getByRole('button', { name, exact })
 const won = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}₩${Math.abs(Math.round(n)).toLocaleString('en-US')}`
 
-async function newPlan(t, { ticker, entry, stop, qty, setup = 'VCP 돌파' }) {
+async function newPlan(t, { ticker, entry, stop, qty, setup = 'VCP 돌파', market }) {
   const { page } = t
   await page.goto(t.url('#/trades'))
   await btn(page, '+ 새 계획').click()
   const s = page.getByRole('dialog', { name: '새 계획' })
+  if (market) await btn(s, market).click()
   await field(s, '티커').fill(ticker)
   await btn(s, setup).click()
   await field(s, '진입 근거').fill('피벗 돌파')
@@ -51,19 +52,66 @@ async function newPlan(t, { ticker, entry, stop, qty, setup = 'VCP 돌파' }) {
   await field(s, '계획 수량').fill(String(qty))
   return s
 }
-async function fill(t, side, { price, qty, fee, prefill }) {
+async function fill(t, side, { price, qty, fee, prefill, when }) {
   const { page } = t
   await btn(page, `+ ${side}`).click()
   const s = page.getByRole('dialog')
   if (prefill) t.eq(`${side} 수량 자동 채움`, await field(s, '수량').inputValue(), String(prefill))
   await field(s, '체결가').fill(String(price))
   await field(s, '수량').fill(String(qty))
+  if (when) await s.locator('input[type=datetime-local]').fill(when)
   if (fee !== undefined) {
     await s.getByText('수수료·메모').click()
     await s.getByLabel('수수료', { exact: true }).fill(String(fee))
   }
   await btn(s, `${side} 저장`).click()
   return s
+}
+/**
+ * A made-up Apps Script for journeys that need prices: answers on the fake URL below, inside the
+ * browser only. Bars are fixed so expected times can be worked out by hand (New York clock):
+ *   12/14 regular 33.0–33.4 all day
+ *   12/15 08:00–09:25 pre-market 30.0–30.2
+ *   12/15 09:30 up 0.1 a bar from 31.0–31.1 (31.5–31.6 at 09:55), from 10:30 back down (31.5–31.6 at 11:00),
+ *         11:30–14:25 flat 31.0–31.2, 14:30–15:55 30.6–30.8
+ * It has no daily bars. Pictures it is sent are saved with the evidence and answered as stored.
+ */
+async function fakeServer(t, opts = {}) {
+  const state = { extended: opts.extended ?? true, bars: [], pictures: 0 }
+  const day = (date, from, list) => list.map(([low, high], i) => ({ t: Date.parse(`${date}T${from}:00-05:00`) / 1000 + i * 300, date, open: low, high, low, close: high, volume: 1000 }))
+  const r2 = (n) => Math.round(n * 100) / 100
+  const up = (i) => [r2(31 + 0.1 * i), r2(31.1 + 0.1 * i)]
+  const main = Array.from({ length: 78 }, (_, i) => (i < 12 ? up(i) : i < 24 ? up(23 - i) : i < 60 ? [31, 31.2] : [30.6, 30.8]))
+  const all = [
+    ...day('2026-12-14', '09:30', Array.from({ length: 78 }, () => [33, 33.4])),
+    ...day('2026-12-15', '08:00', Array.from({ length: 18 }, () => [30, 30.2])).map((b) => ({ ...b, pre: true })),
+    ...day('2026-12-15', '09:30', main),
+  ]
+  await t.page.route('https://script.google.com/macros/s/VERIFY/exec', async (route) => {
+    const q = JSON.parse(route.request().postData())
+    const say = (o) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) })
+    const serverTime = new Date(NOW).toISOString()
+    if (q.action === 'pullAll') return say({ ok: true, serverTime, data: {} })
+    if (q.action === 'batch') return say({ ok: true, serverTime, results: q.ops.map((o) => ({ op: 'upsert', entity: o.entity, inserted: o.rows.length, updated: 0, unchanged: 0, conflicts: [], rejected: [] })) })
+    if (q.action === 'getChartBars') {
+      if (q.interval === '1d') return say({ ok: false, error: { code: 'quote_not_found', message: '일봉 없음' } })
+      state.bars.push(q)
+      const ext = !!q.extended && state.extended
+      const bars = all.filter((b) => b.date >= q.from && b.date <= q.to && (ext || !b.pre)).map((b) => ({ ...b, pre: undefined }))
+      return say({ ok: true, interval: q.interval, ...(state.extended ? { extended: ext } : {}), gmtoffset: -18000, bars })
+    }
+    if (q.action === 'uploadImage') {
+      writeFileSync(join(RUN, `times-picture-${++state.pictures}-${q.slot}.${q.mime.split('/')[1]}`), Buffer.from(q.data, 'base64'))
+      const { id, position_id, slot, sort, created_at, updated_at } = q
+      return say({ ok: true, row: { id, position_id, slot, sort, created_at, updated_at, deleted: false, schema_version: 1, file_id: null, thumb_file_id: null, annotation: { image: `data:${q.mime};base64,${q.data}` } } })
+    }
+    return say({ ok: false, error: { code: 'unknown_action', message: q.action } })
+  })
+  await t.page.goto(t.url('#/settings'))
+  await t.page.getByLabel('웹앱 URL').fill('https://script.google.com/macros/s/VERIFY/exec')
+  await t.page.getByPlaceholder('스크립트 속성의').fill('verify')
+  await btn(t.page.getByRole('region', { name: '백엔드 연결' }), '저장').click()
+  return state
 }
 async function restoreSeed(t, file) {
   await t.page.goto(t.url('#/settings'))
@@ -208,6 +256,114 @@ const JOURNEYS = {
     await t.sees('폰: 매수 화면', box(page.getByRole('dialog')), '0/4')
     await t.shot('phone-buy')
     t.eq('폰: 가로 넘침 없음', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+  },
+
+  async times(t) {
+    const { page } = t
+    const server = await fakeServer(t)
+    const fills = page.getByRole('region', { name: '체결' })
+    const sheet = page.getByRole('dialog', { name: '시각 보정' })
+    const card = (name) => sheet.getByRole('region', { name })
+    const option = (scope, text) => scope.locator('.time-option').filter({ hasText: text })
+    const trade = async (ticker, list) => {
+      const s = await newPlan(t, { ticker, entry: 31, stop: 29, qty: 90, market: 'US' })
+      await btn(s, '계획 만들기').click()
+      for (const [side, price, qty, when] of list) await fill(t, side, { price, qty, when })
+      await t.sees(`${ticker} 체결 ${list.length}건`, fills.locator('tbody tr').nth(list.length - 1), '')
+    }
+
+    // Typed the next noon (12/16 12:00 in Seoul = 12/15 22:00 in New York, when there are no bars).
+    await trade('AAAA', [['매수', 31.55, 90], ['매도', 30.7, 90]])
+    await btn(fills, '시각 보정').click()
+    await t.sees('매수 후보 2곳', card('매수 $31.55'), '후보 2곳')
+    await t.sees('첫 후보 09:55 뉴욕 = 23:55 한국', option(card('매수 $31.55'), '뉴욕 12/15 09:55 정규장'), '12/15 23:55–12/16 00:00')
+    await t.sees('둘째 후보 11:00 뉴욕 = 01:00 한국', option(card('매수 $31.55'), '뉴욕 12/15 11:00 정규장'), '12/16 01:00–01:05')
+    await t.sees('매도는 이어진 한 구간', card('매도 $30.7'), '후보 1곳')
+    await t.sees('구간 04:30~06:00', option(card('매도 $30.7'), '14:30'), '12/16 04:30–06:00')
+    t.eq('고르기 전에는 저장 불가', await btn(sheet, '바꿀 시각을 고르세요').isDisabled(), true)
+    t.eq('시간외 봉을 요청', server.bars.every((q) => q.extended === true && q.interval === '5m'), true)
+    await option(card('매수 $31.55'), '11:00').click()
+    await option(card('매도 $30.7'), '14:30').click()
+    await btn(card('매도 $30.7'), '5분 늦게').click()
+    await t.sees('5분 옮김', card('매도 $30.7').locator('.time-step'), '12/16 04:35')
+    await t.sees('바뀔 시각 미리 보기', sheet.locator('.time-changes'), /12\/16 12:0\d → 12\/16 01:00/)
+    await t.shot('pick')
+    await btn(sheet, '2건 시각 바꾸기').click()
+    await t.sees('저장 안내', sheet, '체결 2건의 시각을 바꿨습니다')
+    await btn(sheet, '그리기').click()
+    await t.sees('진입 차트 새로 그림', sheet, '새로 그림')
+    await t.shot('done')
+    await btn(sheet, '닫기').last().click()
+    await t.sees('매수 시각 저장', fills.locator('tbody tr').nth(0), '12/16 01:00')
+    await t.sees('매도 시각 저장', fills.locator('tbody tr').nth(1), '12/16 04:35')
+    await t.sees('손익은 그대로', page.locator('.trade-head'), '−$76.50') // (30.7 − 31.55) × 90
+    await page.reload()
+    await t.sees('새로고침 후 유지', fills.locator('tbody tr').nth(1), '12/16 04:35')
+    await btn(fills, '시각 보정').click()
+    await t.sees('다시 열면 고칠 것 없음', sheet, '체결 2건 모두 적힌 시각의 봉에 그 가격이 있습니다')
+    await btn(sheet, '닫기').click()
+
+    // A sale whose price only traded the day before, and one that never traded.
+    await trade('BBBB', [['매수', 33.2, 90, '2026-12-14T23:40'], ['매도', 33.1, 40, '2026-12-15T21:00'], ['매도', 35.86, 50, '2026-12-15T23:35']])
+    await btn(fills, '시각 보정').click()
+    await t.sees('맞는 매수는 접어 둠', sheet, '가격이 맞는 체결 1건')
+    await t.sees('없는 가격', card('매도 $35.86'), '가격 확인 필요')
+    await t.sees('적힌 시각 봉의 범위', card('매도 $35.86'), '$31.1~$31.2')
+    await option(card('매도 $33.1'), '뉴욕 12/14').click()
+    await t.sees('거래일이 바뀐다고 알림', sheet.locator('.time-changes'), '거래일 12/15 → 12/14')
+    await card('매도 $33.1').scrollIntoViewIfNeeded()
+    await t.shot('day-before')
+    await btn(sheet, '1건 시각 바꾸기').click()
+    await t.sees('캘린더도 옮겨진다고 알림', sheet, '캘린더와 분석에서도')
+    await btn(sheet, '닫기').last().click()
+    // The first bar of that run holds the 23:40 entry's day start (23:30); the exit must stay after the entry.
+    await t.sees('매도가 매수 뒤', fills.locator('tbody tr').nth(1), '12/14 23:40')
+    await t.sees('순서 유지', fills.locator('tbody tr').nth(0), '매수')
+
+    // Pre-market fill: found and drawn with extended bars; an old server only gives regular hours.
+    await trade('CCCC', [['매수', 30.1, 90, '2026-12-15T23:35'], ['매도', 31.55, 90]])
+    await btn(fills, '시각 보정').click()
+    await t.sees('프리마켓 후보', card('매수 $30.1'), '뉴욕 12/15 08:00 프리마켓')
+    await option(card('매수 $30.1'), '프리마켓').click()
+    await option(card('매도 $31.55'), '09:55').click()
+    await t.shot('premarket')
+    await btn(sheet, '2건 시각 바꾸기').click()
+    await btn(sheet, '그리기').click()
+    await t.sees('프리마켓 차트', sheet, '새로 그림')
+    await btn(sheet, '닫기').last().click()
+    server.extended = false
+    await trade('DDDD', [['매수', 30.1, 90, '2026-12-15T23:35']])
+    await btn(fills, '시각 보정').click()
+    await t.sees('옛 서버 안내', sheet, 'Apps Script를 새 버전으로 배포하면')
+    await t.sees('옛 서버면 프리마켓은 못 찾음', card('매수 $30.1'), '가격 확인 필요')
+    await btn(sheet, '닫기').click()
+
+    // Redrawing takes the place of the old picture; an overnight sale can only be mentioned on it.
+    server.extended = true
+    await trade('FFFF', [['매수', 31.55, 90, '2026-12-15T23:35'], ['매도', 31, 90, '2026-12-16T11:00']])
+    await btn(page, '자동 차트 만들기').click()
+    await t.sees('자동 차트', page.locator('.chartbook'), '만듦: ② 진입')
+    const old = await page.locator('.slot-filled img').getAttribute('src')
+    await btn(fills, '시각 보정').click()
+    await option(card('매수 $31.55'), '11:00').click()
+    await btn(sheet, '1건 시각 바꾸기').click()
+    await btn(sheet, '새로 그리기').click()
+    await t.sees('차트 교체', sheet, '새로 그림')
+    await btn(sheet, '닫기').last().click()
+    await t.until('② 진입은 새 그림 한 장', async () => (await page.locator('.slot-filled').count()) === 1 && (await page.locator('.slot-filled').innerText()).trim() === '② 진입' && (await page.locator('.slot-filled img').getAttribute('src')) !== old)
+    await t.shot('replaced')
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await trade('EEEE', [['매수', 31.55, 90]])
+    await btn(fills, '시각 보정').click()
+    await t.sees('폰: 후보', card('매수 $31.55'), '후보 2곳')
+    const box = await card('매수 $31.55').locator('.time-chart svg').boundingBox()
+    await page.mouse.click(box.x + (box.width - 58) * 0.24, box.y + 80) // 11:00 is 1.5h into 6.5h
+    await t.sees('폰: 차트를 눌러 고름', sheet.locator('.time-changes'), '12/16 01:00')
+    await t.shot('phone')
+    const low = await sheet.locator('button:visible').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 43.5).map((e) => e.textContent))
+    t.eq('폰: 버튼 44px 이상', low.join(', '), '')
+    t.eq('폰: 가로 넘침 없음', await sheet.evaluate((e) => e.scrollWidth <= e.clientWidth), true)
   },
 
   async delete(t) {

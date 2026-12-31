@@ -49,6 +49,9 @@ export function zoneOffsetSec(epochSec: number, market: CalMarket): number {
   return Math.round((wall - at) / 1000)
 }
 
+/** HH:MM of an instant on the exchange's clock. */
+export const marketTime = (epochSec: number, market: CalMarket) => new Date((Math.floor(epochSec) + zoneOffsetSec(epochSec, market)) * 1000).toISOString().slice(11, 16)
+
 // ---------- dates (YYYY-MM-DD, calendar arithmetic in UTC) ----------
 
 const DAY = 86400000

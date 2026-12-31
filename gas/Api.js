@@ -45,7 +45,7 @@ function handleRequest(req) {
       case 'getBars':
         return getBars_(req.symbol, req.market, req.from, req.to)
       case 'getChartBars':
-        return getChartBars_(req.symbol, req.market, req.from, req.to, req.interval)
+        return getChartBars_(req.symbol, req.market, req.from, req.to, req.interval, req.extended)
       case 'uploadImage':
         return uploadImage_(req)
       case 'upsert':

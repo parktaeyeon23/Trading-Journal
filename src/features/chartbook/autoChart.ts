@@ -4,16 +4,19 @@
  *
  * Daily: candles, volume, 10 SMA · 21 EMA · 200 SMA, fills, original stop and stop moves.
  * Intraday (entry day): 5-minute candles, volume, session VWAP, fills, original stop.
+ * Pre-market and after-hours candles, when a fill needs them, are paler and stay out of the VWAP.
  */
 import type { ChartBar } from '../../data/backend'
 import { zoneOffsetSec, type CalMarket } from '../../core/calendar'
-import { ema, sessionVwap, sma, type FillMark } from '../../core/chartData'
+import { ema, regularVwap, sessionOf, sessionVwap, sma, type FillMark } from '../../core/chartData'
 
 export interface ChartPicture {
   kind: 'daily' | 'intraday'
   title: string
   subtitle: string
   bars: ChartBar[]
+  /** Intraday bars include pre-market or after-hours ones. */
+  extended?: boolean
   /** Intraday times are shown in this market's exchange time (daylight saving per bar). */
   market: CalMarket
   showFrom: string
@@ -87,7 +90,12 @@ export async function renderChartPng(p: ChartPicture): Promise<Blob> {
       lastValueVisible: false,
       priceLineVisible: false,
     })
-    candles.setData(p.bars.map((b) => ({ time: timeOf(b) as T, open: b.open, high: b.high, low: b.low, close: b.close })))
+    const pale = (b: ChartBar) => {
+      if (!p.extended || sessionOf(b.t, p.market) === 'regular') return {}
+      const color = (b.close >= b.open ? c.up : c.down) + '66'
+      return { color, borderColor: color, wickColor: color }
+    }
+    candles.setData(p.bars.map((b) => ({ time: timeOf(b) as T, open: b.open, high: b.high, low: b.low, close: b.close, ...pale(b) })))
 
     const volume = chart.addSeries(lw.HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } })
@@ -107,7 +115,7 @@ export async function renderChartPng(p: ChartPicture): Promise<Blob> {
       line(sma(closes, 200), c.ma200, 3)
       legend.push({ label: '10 SMA', color: c.ma10 }, { label: '21 EMA', color: c.ma21 }, { label: '200 SMA', color: c.ma200 })
     } else {
-      line(sessionVwap(p.bars), c.vwap, 3)
+      line(p.extended ? regularVwap(p.bars, p.market) : sessionVwap(p.bars), c.vwap, 3)
       legend.push({ label: 'VWAP', color: c.vwap })
     }
 

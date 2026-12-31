@@ -4,6 +4,7 @@ import { readBuyCheck } from '../../core/buyChecks'
 import { formatMoney, formatPct, formatPrice } from '../../core/format'
 import { entrySide } from '../../core/pnl'
 import { Chartbook } from '../chartbook/Chartbook'
+import { useData } from '../../data/dataStore'
 import { loadTrade, TRADE_ENTITIES } from '../../data/trades'
 import type { Fill, StopChange } from '../../data/types'
 import { PencilIcon } from '../../ui/icons'
@@ -14,15 +15,17 @@ import { useRepoQuery } from '../../ui/useRepoQuery'
 import { BuyCheckSummary } from './BuyChecklist'
 import { DeleteSheet } from './DeleteSheet'
 import { FillSheet } from './FillSheet'
+import { FillTimeSheet } from './FillTimeSheet'
 import { PlanSheet } from './PlanSheet'
 import { ReviewForm } from './ReviewForm'
 import { StopSheet } from './StopSheet'
 
-type Open = null | { kind: 'plan' } | { kind: 'fill'; side: 'buy' | 'sell'; fill?: Fill } | { kind: 'stop'; move?: StopChange } | { kind: 'delete' }
+type Open = null | { kind: 'plan' } | { kind: 'fill'; side: 'buy' | 'sell'; fill?: Fill } | { kind: 'stop'; move?: StopChange } | { kind: 'times' } | { kind: 'delete' }
 
 export function TradeDetail({ id }: { id: string }) {
   const trade = useRepoQuery((r) => loadTrade(r, id), [id], { on: TRADE_ENTITIES })
   const [open, setOpen] = useState<Open>(null)
+  const configured = useData((s) => !!s.config)
 
   if (trade === undefined) return <p className="empty">불러오는 중…</p>
   if (trade === null)
@@ -199,6 +202,16 @@ export function TradeDetail({ id }: { id: string }) {
                 </span>
               )}
             </div>
+            {configured && trade.fills.length > 0 && (
+              <div className="row wrap">
+                <span className="help" style={{ margin: 0 }}>
+                  체결가로 실제 체결 시각을 찾습니다.
+                </span>
+                <button type="button" className="btn btn-secondary btn-small push-right" onClick={() => setOpen({ kind: 'times' })}>
+                  시각 보정
+                </button>
+              </div>
+            )}
           </section>
 
           <section className="card stack" aria-labelledby="stop-title">
@@ -259,6 +272,7 @@ export function TradeDetail({ id }: { id: string }) {
       {open?.kind === 'delete' && <DeleteSheet trades={[trade]} onClose={close} onDeleted={() => navigate('trades')} />}
       {open?.kind === 'plan' && <PlanSheet trade={trade} onClose={close} />}
       {open?.kind === 'fill' && <FillSheet key={open.fill?.id ?? open.side} trade={trade} side={open.side} fill={open.fill} onClose={close} />}
+      {open?.kind === 'times' && <FillTimeSheet trade={trade} onClose={close} onEdit={(fill) => setOpen({ kind: 'fill', side: fill.side, fill })} />}
       {open?.kind === 'stop' && <StopSheet key={open.move?.id ?? 'new'} trade={trade} move={open.move} onClose={close} />}
     </>
   )

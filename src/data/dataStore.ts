@@ -27,7 +27,7 @@ interface DataState {
   getQuote: (symbol: string, market: QuoteMarket) => Promise<QuoteResult>
   /** Bars for a closed trade's window; they arrive locally with the next sync pull. */
   getBars: (symbol: string, market: 'KR' | 'US', from: string, to: string) => Promise<{ cacheSymbol: string; count: number }>
-  getChartBars: (symbol: string, market: 'KR' | 'US', from: string, to: string, interval: ChartInterval) => Promise<ChartBarsResult>
+  getChartBars: (symbol: string, market: 'KR' | 'US', from: string, to: string, interval: ChartInterval, extended?: boolean) => Promise<ChartBarsResult>
 }
 
 let initPromise: Promise<void> | null = null
@@ -86,10 +86,10 @@ export const useData = create<DataState>((set, get) => ({
     return adapter.getBars(symbol, market, from, to)
   },
 
-  getChartBars: async (symbol, market, from, to, interval) => {
+  getChartBars: async (symbol, market, from, to, interval, extended) => {
     const adapter = makeAdapter(get().config)
     if (!adapter) throw new BackendError('not_setup', '설정에서 백엔드를 먼저 연결하세요.')
-    return adapter.getChartBars(symbol, market, from, to, interval)
+    return adapter.getChartBars(symbol, market, from, to, interval, extended)
   },
 
   getQuote: async (symbol, market) => {

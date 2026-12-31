@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ema, fillMarks, planCharts, sessionVwap, sma, type AutoSlot } from '../../src/core/chartData'
+import { ema, fillMarks, fillsWithoutBar, planCharts, sessionVwap, sma, type AutoSlot } from '../../src/core/chartData'
 
 describe('indicators', () => {
   it('computes a simple moving average once n values are in', () => {
@@ -83,5 +83,14 @@ describe('fillMarks', () => {
     const intra = fillMarks([fill('2026-10-05T01:03:20.000Z', 'buy')], 'long', 'KR', { kind: 'intraday', date: '2026-10-05', barSeconds: 300 })
     expect(intra[0].at).toBe(Date.parse('2026-10-05T01:00:00.000Z') / 1000)
     expect(fillMarks(kr, 'long', 'KR', { kind: 'intraday', date: '2026-10-07', barSeconds: 300 })).toHaveLength(1)
+  })
+})
+
+describe('fillsWithoutBar', () => {
+  it('names the fills of that day the chart has no bar for', () => {
+    const bars = [{ t: Date.parse('2026-12-29T14:30:00Z') / 1000 }]
+    const f = [fill('2026-12-29T14:32:00.000Z', 'buy'), fill('2026-12-30T01:55:00.000Z', 'sell'), fill('2026-12-30T14:32:00.000Z', 'sell')]
+    // 20:55 New York on the 29th has no bar; the fill on the 30th is another day's.
+    expect(fillsWithoutBar(f, 'US', '2026-12-29', bars).map((x) => x.ts)).toEqual(['2026-12-30T01:55:00.000Z'])
   })
 })

@@ -6,7 +6,7 @@
 import { tradingViewSnapshotImage } from '../core/charts'
 import type { LocalRepo } from './repo'
 import type { ChartImage, ChartSlot } from './types'
-import type { PendingUpload } from './uploads'
+import type { PendingUpload, UploadQueue } from './uploads'
 
 export class ChartLinkError extends Error {}
 
@@ -26,4 +26,10 @@ export function nextFreeSort(charts: Pick<ChartImage, 'slot' | 'sort'>[], pendin
 /** Exit-slot pictures that count for the review: uploaded, linked, or still waiting to upload (not failed). */
 export function exitChartCount(charts: Pick<ChartImage, 'slot'>[], pending: Pick<PendingUpload, 'slot' | 'state'>[]): number {
   return charts.filter((c) => c.slot === 'exit').length + pending.filter((p) => p.slot === 'exit' && p.state === 'waiting').length
+}
+
+/** Removes a picture, whether it is uploaded, linked or still waiting to upload. */
+export async function removeChart(repo: LocalRepo, uploads: UploadQueue | null, item: { kind: 'drive' | 'pending' | 'link'; id: string }): Promise<void> {
+  if (item.kind === 'pending') await uploads?.remove(item.id)
+  else await repo.remove('ChartImages', item.id)
 }

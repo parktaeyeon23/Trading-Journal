@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { addTradingViewChart, ChartLinkError, nextFreeSort } from '../../data/charts'
+import { addTradingViewChart, ChartLinkError, nextFreeSort, removeChart } from '../../data/charts'
 import { useData } from '../../data/dataStore'
 import { newId } from '../../data/repo'
 import type { TradeBundle } from '../../data/trades'
@@ -63,8 +63,7 @@ export function Chartbook({ trade }: { trade: TradeBundle }) {
   }
 
   async function removeItem(item: ChartItem) {
-    if (item.kind === 'pending') await uploads?.remove(item.id)
-    else if (repo) await repo.remove('ChartImages', item.id)
+    if (repo) await removeChart(repo, uploads, item)
   }
 
   async function addFiles(files: File[], slot: ChartSlot) {

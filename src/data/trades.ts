@@ -253,6 +253,24 @@ export async function updateFill(repo: LocalRepo, fillId: string, changes: Omit<
   return saved
 }
 
+/**
+ * Changes only the times of several fills of one trade. They are checked
+ * together: fixing a buy and its sell one by one could look like selling first.
+ */
+export async function updateFillTimes(repo: LocalRepo, positionId: string, times: ReadonlyMap<string, string>): Promise<void> {
+  const t = await loadTrade(repo, positionId)
+  if (!t) throw new Error('포지션을 찾을 수 없습니다.')
+  const changed = t.fills.filter((f) => times.has(f.id) && times.get(f.id) !== f.ts)
+  if (!changed.length) return
+  assertNoOversell(
+    t.position.direction,
+    t.fills.map((f) => ({ ...f, ts: times.get(f.id) ?? f.ts })),
+  )
+  for (const f of changed) await repo.put('Fills', { id: f.id, ts: times.get(f.id)! })
+  await restage(repo, positionId)
+  await refreshStatus(repo, positionId)
+}
+
 export async function removeFill(repo: LocalRepo, fillId: string): Promise<void> {
   const f = await repo.get('Fills', fillId)
   if (!f) return

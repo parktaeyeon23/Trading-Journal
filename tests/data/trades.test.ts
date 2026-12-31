@@ -19,6 +19,7 @@ import {
   moveStop,
   removeFill,
   updateFill,
+  updateFillTimes,
   updateStopMove,
   FillOrderError,
   rulesForSetup,
@@ -201,6 +202,27 @@ describe('editing fills and stop moves later', () => {
     await expect(removeFill(repo, buy.id)).rejects.toBeInstanceOf(FillOrderError)
     // Nothing changed.
     expect((await loadTrade(repo, p.id))!.fills.map((f) => f.qty)).toEqual([100, 100])
+  })
+
+  it('moves the times of several fills together, and only if the order still works', async () => {
+    const p = await crdoPlan()
+    const b1 = await addFill(repo, p.id, { ts: ts('3'), side: 'buy', price: 72.55, qty: 81, memo: '1차' })
+    const b2 = await addFill(repo, p.id, { ts: ts('4'), side: 'buy', price: 74.1, qty: 49 })
+    const s = await addFill(repo, p.id, { ts: ts('5'), side: 'sell', price: 75, qty: 130 })
+    // One by one this would sell first: the exit moves before the entries' old times.
+    await expect(updateFillTimes(repo, p.id, new Map([[s.id, ts('2')]]))).rejects.toBeInstanceOf(FillOrderError)
+    await updateFillTimes(repo, p.id, new Map([[s.id, '2026-10-02T15:00:00.000Z'], [b1.id, '2026-10-02T14:00:00.000Z'], [b2.id, ts('2')]]))
+    const t = (await loadTrade(repo, p.id))!
+    expect(t.fills.map((f) => [f.price, f.qty, f.memo ?? null, f.pyramid_stage])).toEqual([
+      [74.1, 49, null, 1],
+      [72.55, 81, '1차', 1],
+      [75, 130, null, null],
+    ])
+    expect(t.position.status).toBe('review_pending')
+    // Same times again: nothing is written.
+    const pendingBefore = (await repo.get('Fills', b1.id))!.updated_at
+    await updateFillTimes(repo, p.id, new Map([[b1.id, '2026-10-02T14:00:00.000Z']]))
+    expect((await repo.get('Fills', b1.id))!.updated_at).toBe(pendingBefore)
   })
 
   it('records a back-dated stop move against the stop in force then, and can fix it', async () => {
