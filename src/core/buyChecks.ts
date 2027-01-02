@@ -9,7 +9,9 @@ import { metrics, type AnaTrade, type Val } from './analysis'
 export interface RuleMeta {
   /** Shown right before buying. Rules without it are asked in the review only. */
   buy?: boolean
-  /** Required (counts as a broken rule when missed). Not required = a plus, never graded. */
+  /** On the 셋업 등급 list (core/setupGrade.ts) instead: judged before buying, never asked in the review. */
+  grade?: boolean
+  /** Required (counts as a broken rule when missed). Not required = a plus, never graded. On the grade list: the ★ item. */
   must?: boolean
   sort?: number
 }
@@ -38,9 +40,9 @@ export function mergeRuleMeta(defaults: RuleMetaMap, saved: unknown): RuleMetaMa
   return out
 }
 
-/** Buy-check rules first, in their own order; the rest keep the order they came in. */
+/** Buy-check rules first, then the grade list, each in its own order; the rest keep the order they came in. */
 export function inListOrder<T extends { id: string }>(rules: T[], meta: RuleMetaMap): T[] {
-  const at = (r: T) => (meta[r.id]?.buy ? (meta[r.id].sort ?? 99) : 1000)
+  const at = (r: T) => (meta[r.id]?.buy ? (meta[r.id].sort ?? 99) : meta[r.id]?.grade ? 500 + (meta[r.id].sort ?? 99) : 1000)
   return [...rules].sort((a, b) => at(a) - at(b))
 }
 
@@ -54,6 +56,9 @@ export function buyRules(rules: { id: string; text: string }[], meta: RuleMetaMa
 
 /** A plus item is a condition noted at the buy, not a rule kept or broken: the review does not ask it. */
 export const isPlusOnly = (meta: RuleMeta | undefined): boolean => !!meta?.buy && !meta.must
+
+/** The review asks about rules kept or broken: no plus items, and not how good the setup was. */
+export const askedInReview = (meta: RuleMeta | undefined): boolean => !isPlusOnly(meta) && !meta?.grade
 
 /** Answers for the rules on screen; anything not ticked is "not met". */
 export function answersFor(rules: BuyRule[], ticked: Record<string, boolean>): Record<string, boolean> {

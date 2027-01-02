@@ -4,10 +4,11 @@ import { defaultFees } from '../../core/fees'
 import { formatPct, formatPrice, parseAmount } from '../../core/format'
 import { entrySide } from '../../core/pnl'
 import { pyramidState } from '../../core/pyramid'
+import { gradeSetup, readSetupCheck, setupCheckOf } from '../../core/setupGrade'
 import { overPlan } from '../../core/target'
 import { useData } from '../../data/dataStore'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
-import { addFill, createUnplannedTrade, FillOrderError, removeFill, saveBuyCheck, updateFill, type TradeBundle } from '../../data/trades'
+import { addFill, createUnplannedTrade, FillOrderError, removeFill, saveEntryChecks, updateFill, type TradeBundle } from '../../data/trades'
 import type { Fill, Market, Position } from '../../data/types'
 import { navigate } from '../../ui/routes'
 import { EntryRiskNotice } from '../goals/RiskBanner'
@@ -15,6 +16,9 @@ import { Sheet } from '../../ui/Sheet'
 import { currencyOf, localDateTimeValue } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { BuyChecklist, MissingNotice } from './BuyChecklist'
+import { SetupChecklist } from './SetupChecklist'
+import { useGradeRules } from './useGradeRules'
+import { SetupGradeChip } from '../../ui/TradeBits'
 import { getStickyWhen, isFuture, setStickyWhen } from './stickyWhen'
 import { useBuyRules } from './useBuyRules'
 import { WhenField } from './WhenField'
@@ -75,6 +79,11 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
   const buyRules = useBuyRules(setup)
   const checks = firstEntry && buyRules?.length ? buyRules : null
   const [ticked, setTicked] = useState<Record<string, boolean>>(() => readBuyCheck(trade?.plan?.pre_condition)?.items ?? {})
+  // The last chance to judge the setup: this buy fixes the grade.
+  const gradeRules = useGradeRules(setup)
+  const toGrade = firstEntry && gradeRules?.length ? gradeRules : null
+  const [marks, setMarks] = useState<Record<string, boolean>>(() => readSetupCheck(trade?.plan?.pre_condition)?.items ?? {})
+  const planGrade = readSetupCheck(trade?.plan?.pre_condition)?.grade ?? null
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -120,7 +129,12 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
         onClose()
       } else if (trade) {
         await addFill(repo, trade.position.id, fill)
-        if (checks) await saveBuyCheck(repo, trade.position.id, { setup, items: answersFor(checks, ticked), at: ts })
+        if (checks || toGrade) {
+          await saveEntryChecks(repo, trade.position.id, {
+            ...(checks && { buy_check: { setup, items: answersFor(checks, ticked), at: ts } }),
+            ...(toGrade && { setup_check: setupCheckOf(setup, toGrade, marks, ts) }),
+          })
+        }
         onClose()
       } else {
         const created = await createUnplannedTrade(repo, { ticker: ticker.trim().toUpperCase(), market, direction, fill })
@@ -155,6 +169,8 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
   const sideLabel = side === 'buy' ? '매수' : '매도'
   const title = editing ? `${trade?.position.ticker ?? ''} ${sideLabel} 수정` : trade ? `${trade.position.ticker} ${sideLabel}` : '체결부터 입력 (무계획)'
 
+  const gradeList = toGrade && <SetupChecklist setup={setup} rules={toGrade} ticked={marks} onTick={(id, on) => setMarks((m) => ({ ...m, [id]: on }))} />
+
   return (
     <Sheet title={title} onClose={onClose}>
       <div className="stack">
@@ -185,7 +201,18 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
           </>
         )}
         {checks && <BuyChecklist setup={setup} rules={checks} ticked={ticked} onTick={(id, on) => setTicked((t) => ({ ...t, [id]: on }))} />}
-        {firstEntry && !setup && <p className="help">계획에서 셋업을 고르면 매수 직전 체크리스트가 여기에 나옵니다.</p>}
+        {toGrade &&
+          (planGrade ? (
+            <details className="more">
+              <summary>
+                셋업 등급 <SetupGradeChip grade={gradeSetup(toGrade, marks).grade} /> <span className="faint">고치기</span>
+              </summary>
+              {gradeList}
+            </details>
+          ) : (
+            gradeList
+          ))}
+        {firstEntry && !setup && <p className="help">계획에서 셋업을 고르면 매수 직전 체크리스트와 셋업 등급이 여기에 나옵니다.</p>}
         <div className="field-pair">
           <label className="field">
             <span className="field-label">체결가 ({currency})</span>

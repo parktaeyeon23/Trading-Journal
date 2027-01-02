@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { inListOrder, isPlusOnly, readBuyCheck } from '../../core/buyChecks'
+import { askedInReview, inListOrder, readBuyCheck } from '../../core/buyChecks'
 import { gradeExecution, type GradeBands } from '../../core/grade'
 import { autoChecks, BUILTIN_CHECK_LABELS, BUILTIN_CHECKS } from '../../core/trade'
 import { exitChartCount } from '../../data/charts'
@@ -27,8 +27,8 @@ export function ReviewForm({ trade }: { trade: TradeBundle }) {
     async (r) => {
       const meta = await readRuleMeta(r)
       return {
-        // Plus items were a note at the buy, not a rule to keep: they never lower the grade.
-        rules: inListOrder(rulesForSetup(await r.list('Rules'), trade.position.setup), meta).filter((x) => !isPlusOnly(meta[x.id])),
+        // Plus items and the setup grade were judged before buying, not rules to keep: they never lower the grade.
+        rules: inListOrder(rulesForSetup(await r.list('Rules'), trade.position.setup), meta).filter((x) => askedInReview(meta[x.id])),
         tags: await r.list('Tags'),
         bands: await readSetting<GradeBands>(r, SETTING_KEYS.gradeBands, { A: 1, B: 0.8, C: 0.6 }),
       }

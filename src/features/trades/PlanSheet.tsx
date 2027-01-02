@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { answersFor, readBuyCheck } from '../../core/buyChecks'
 import { formatMoney, formatPct, formatPrice, parseAmount } from '../../core/format'
 import { PYRAMID_PRESETS, splitStages } from '../../core/pyramid'
+import { readSetupCheck, setupCheckOf } from '../../core/setupGrade'
 import { firstTarget, TARGET_R } from '../../core/target'
 import { useData } from '../../data/dataStore'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
@@ -13,6 +14,8 @@ import { Sheet } from '../../ui/Sheet'
 import { currencyOf } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { BuyChecklist } from './BuyChecklist'
+import { SetupChecklist } from './SetupChecklist'
+import { useGradeRules } from './useGradeRules'
 import { SetupPicker } from './SetupPicker'
 import { useBuyRules } from './useBuyRules'
 
@@ -57,6 +60,10 @@ export function PlanSheet({ trade, onClose }: Props) {
   const setupRules = useBuyRules(setup.trim())
   // Before the first buy it can always be ticked; afterwards only what was answered at the buy can be corrected.
   const buyRules = setupRules?.length && (!trade?.fills.length || (!!check0?.at && check0.setup === setup.trim())) ? setupRules : null
+  // The grade is a judgement made before buying: once bought it stays as it was.
+  const graded0 = readSetupCheck(plan?.pre_condition)
+  const [marks, setMarks] = useState<Record<string, boolean>>(graded0?.items ?? {})
+  const gradeRules = useGradeRules(setup.trim())
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -114,6 +121,7 @@ export function PlanSheet({ trade, onClose }: Props) {
       pre_condition: {
         ...cond,
         buy_check: buyRules ? { setup: setup.trim(), items: answersFor(buyRules, ticked), at: check0?.at ?? null } : (check0 ?? undefined),
+        setup_check: trade?.fills.length || !gradeRules ? graded0 : setupCheckOf(setup.trim(), gradeRules, marks, null),
       },
     }
     const posFields = {
@@ -271,6 +279,7 @@ export function PlanSheet({ trade, onClose }: Props) {
             아직 확인할 수 없는 항목은 비워 두세요. + {direction === 'long' ? '매수' : '매도'}를 누르면 이어서 체크합니다.
           </p>
         )}
+        {!hasFills && gradeRules && <SetupChecklist setup={setup.trim()} rules={gradeRules} ticked={marks} onTick={(id, on) => setMarks((m) => ({ ...m, [id]: on }))} />}
         {!trade && <EntryRiskNotice />}
         {error && (
           <p className="notice notice-bad" role="alert">

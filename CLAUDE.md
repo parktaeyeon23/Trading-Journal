@@ -38,6 +38,7 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 - R: 원 손절가 기준. 1R 금액 = 계획 리스크 금액, 없으면 1차 진입 수량 × |1차 평균가 − 원 손절가|
 - RPT%: 계좌 대비 1회 리스크 (기본 1.25%)
 - 피라미딩 단계: 같은 포지션의 1차·2차·3차 진입
+- 셋업 등급 A+–C: 매수 전에 셋업별 짧은 목록에서 체크한 개수. 셋업이 얼마나 좋은지이고, 규칙을 지켰는지인 실행 등급과 다르다
 - 실행 등급 A–D: 규칙 준수율로 자동 산출 (100% A, 80% 이상 B, 60% 이상 C, 미만 D, 무계획 진입은 최대 C)
 
 ## 불변 규칙
@@ -74,6 +75,9 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 - 첫 익절 기준(3R, 1/3)과 계획 수량 초과 계산은 `src/core/target.ts`. 둘 다 안내만 하고 기록을 막지 않는다.
 - 매수 직전 체크리스트: 계산은 `src/core/buyChecks.ts`, 항목·이관은 `src/data/setups.ts`. 항목은 Rules 행이고, 매수 직전·필수·순서는 Settings `rule_meta`(기본값은 코드, `readRuleMeta`로만 읽는다). 답은 계획의 `pre_condition.buy_check`에 `saveBuyCheck`로 저장하고 `at`은 첫 매수를 저장할 때 찍는다 (`at`이 없으면 복기·분석에 쓰지 않는다). 빠진 필수 항목은 경고만 한다. 가점은 복기 체크리스트와 등급에 넣지 않는다.
   - 계정 전체에 한 번만 하는 이관(`upgradeSetups`)은 동기화가 끝난 뒤(`onSynced`)에 돈다. 덜 받은 기기가 옛 행으로 새 행을 덮지 않게 하기 위해서다.
+- 셋업 등급: 계산은 `src/core/setupGrade.ts`, 기본 항목은 `GRADE_RULES`(`src/data/defaults.ts`). 항목은 Rules 행이고 `rule_meta`의 `grade`가 표시, `must`가 ★다. 전부 A+, 하나 부족 A, 둘 부족 B, 그 아래 C, ★가 빠지면 최고 B. 하나도 체크하지 않으면 등급 없음.
+  - 답과 등급은 계획의 `pre_condition.setup_check`에 저장하고 `at`은 첫 매수를 저장할 때 찍는다(`saveEntryChecks`). 그 뒤에는 바꾸지 않는다: 결과를 알고 매긴 등급은 분석을 망친다. `at`이 없거나 셋업이 바뀐 답은 분석에 쓰지 않는다 (`setupCheckFor`).
+  - 복기 체크리스트와 실행 등급에 넣지 않는다 (`askedInReview`). 등급으로 수량을 바꾸거나 저장을 막지 않는다. 화면에는 항상 "셋업 A+"처럼 이름을 붙인다.
 - 마켓 컨디션 화면 계산(서킷브레이커 남은 횟수·등급 순서·층 막대)은 `src/core/marketCondition.ts`. 한도 표 `MCD_LIMITS`는 마켓 컨디션 서버 `Core.gs`의 LIMITS와 같아야 한다. 등급 색은 `--grade-*` 토큰(손익 색 쓰지 않기).
 - 목표·손실 한도는 R 단위, 청산 실현분만 센다 (`src/core/goals.ts`, Settings `goal_monthly_r`·`loss_limit_daily_r`·`loss_limit_weekly_r`). 계산은 App에서 한 번 하고 `RiskContext`로 나눠 쓴다. 한도 도달은 경고만 하고 기록을 막지 않는다.
 - R은 항상 원 손절가 기준. 손절 이동 후에도 바뀌지 않는다.

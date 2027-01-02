@@ -62,9 +62,34 @@ export const BUY_RULES: { id: string; setup: string; text: string; must: boolean
   { id: 'rule-vcp-stop', setup: 'VCP 돌파', text: '손절은 당일 저가, 폭 7% 이내', must: true },
 ]
 
+/**
+ * 셋업 등급: five boxes per setup, the number ticked is the grade (core/setupGrade.ts).
+ * "이름: 기준" — the name is shown in bold. key = ★, what makes it that setup.
+ * Breakout and EP: Qullamaggie's published setups, Minervini (contraction), Jeff Sun
+ * (distance from the 50-day in ATRs), Stockbee's MAGNA 53 and Marios Stamatoudis (EP).
+ * Pullback: Martin Luk.
+ */
+export const GRADE_RULES: { id: string; setup: string; text: string; key?: boolean }[] = [
+  { id: 'grade-pullback-market', setup: 'Pullback', text: '시장: 지수가 20일선 위' },
+  { id: 'grade-pullback-leader', setup: 'Pullback', text: '주도주: 주도 테마에서 상대강도 상위' },
+  { id: 'grade-pullback-first', setup: 'Pullback', text: '첫 눌림: 상승 뒤 1차, 늦어도 2차', key: true },
+  { id: 'grade-pullback-support', setup: 'Pullback', text: '지지 겹침: 9·21·50EMA·AVWAP 중 2개 이상' },
+  { id: 'grade-pullback-reward', setup: 'Pullback', text: '손익비: 손절 2.5% 이내, 전고점까지 3R 이상' },
+  { id: 'grade-ep-catalyst', setup: 'EP', text: '재료: 예상을 크게 넘은 실적·가이던스·뉴스', key: true },
+  { id: 'grade-ep-gap', setup: 'EP', text: '갭: 10% 이상 갭 상승' },
+  { id: 'grade-ep-neglect', setup: 'EP', text: '소외: 직전 3–6개월 크게 안 오름' },
+  { id: 'grade-ep-growth', setup: 'EP', text: '성장: 이익과 매출이 함께 급증' },
+  { id: 'grade-ep-fuel', setup: 'EP', text: '연료: 소형주·높은 공매도·새 테마 중 하나' },
+  { id: 'grade-vcp-market', setup: 'VCP 돌파', text: '시장: 지수가 20일선 위' },
+  { id: 'grade-vcp-leader', setup: 'VCP 돌파', text: '주도주: 최근 1–3개월 30% 이상 상승' },
+  { id: 'grade-vcp-tight', setup: 'VCP 돌파', text: '수축: 저점은 높아지고 폭·거래량은 줄어듦', key: true },
+  { id: 'grade-vcp-surf', setup: 'VCP 돌파', text: '이평선: 오르는 10·20일선을 타고 횡보' },
+  { id: 'grade-vcp-room', setup: 'VCP 돌파', text: '거리: 50일선에서 4 ATR 이내' },
+]
+
 const ROWS: { Tags: { id: string }[]; Rules: { id: string }[] } = {
   Tags: DEFAULT_TAGS,
-  Rules: [...REVIEW_RULES, ...BUY_RULES.map(({ id, setup, text }) => ({ id, setup, text }))].map((r) => ({ ...r, active: true })),
+  Rules: [...REVIEW_RULES, ...[...BUY_RULES, ...GRADE_RULES].map(({ id, setup, text }) => ({ id, setup, text }))].map((r) => ({ ...r, active: true })),
 }
 const ENTITIES = ['Tags', 'Rules'] as const
 

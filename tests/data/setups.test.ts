@@ -1,14 +1,16 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { readSetupCheck } from '../../src/core/setupGrade'
 import { readBuyCheck } from '../../src/core/buyChecks'
 import { openAppDb } from '../../src/data/db'
 import { ensureDefaults } from '../../src/data/defaults'
 import { GasAdapter } from '../../src/data/gasAdapter'
 import { LocalRepo } from '../../src/data/repo'
 import { readSavedViews, saveView } from '../../src/data/savedViews'
-import { buyRulesFor, readRuleMeta, upgradeSetups, writeRuleMeta } from '../../src/data/setups'
+import { buyRulesFor, gradeRulesFor, readRuleMeta, upgradeSetups, writeRuleMeta } from '../../src/data/setups'
+import { writeSetting } from '../../src/data/settings'
 import { SyncEngine } from '../../src/data/sync'
-import { addFill, createPlannedTrade, deleteTrades, loadTrade, renameSetup, saveBuyCheck } from '../../src/data/trades'
+import { addFill, createPlannedTrade, deleteTrades, loadTrade, renameSetup, saveBuyCheck, saveEntryChecks } from '../../src/data/trades'
 import { loadGas } from '../gas/fakeGas'
 
 let n = 0
@@ -137,6 +139,58 @@ describe('buy checklists on an existing account', () => {
       expect((await repo.get('Positions', late.id))!.setup).toBe('Pullback')
       expect((await repo.get('Rules', 'rule-ep-volume'))!.text).toBe('첫 30분 거래량이 하루 평균 이상')
     }
+  })
+})
+
+describe('setup grade lists', () => {
+  const names = async (repo: LocalRepo, setup: string) => (await gradeRulesFor(repo, setup)).map((r) => (r.key ? '★' : '') + r.name)
+
+  it('come to an account that already has the buy checklists, once, and change nothing else', async () => {
+    const { repo } = await device()
+    await oldAccount(repo)
+    await upgradeSetups(repo)
+    // Back to how 1.13.0 left it: step 1 done, no grade lists.
+    for (const r of await repo.list('Rules')) if (r.id.startsWith('grade-')) await repo.discard('Rules', [r.id])
+    await writeSetting(repo, 'setup_upgrade', 1)
+    await repo.put('Rules', { id: 'rule-ep-gap', active: true })
+    await repo.remove('Rules', 'rule-pullback-open')
+    const before = (await repo.list('Rules')).map((r) => [r.id, r.text, r.active])
+    await upgradeSetups(repo)
+    expect(await names(repo, 'Pullback')).toEqual(['시장', '주도주', '★첫 눌림', '지지 겹침', '손익비'])
+    expect(await names(repo, 'EP')).toEqual(['★재료', '갭', '소외', '성장', '연료'])
+    expect(await names(repo, 'VCP 돌파')).toEqual(['시장', '주도주', '★수축', '이평선', '거리'])
+    expect((await repo.list('Rules')).filter((r) => !r.id.startsWith('grade-')).map((r) => [r.id, r.text, r.active])).toEqual(before)
+    expect(await texts(repo, 'EP')).toHaveLength(3)
+
+    await repo.remove('Rules', 'grade-ep-fuel')
+    await writeRuleMeta(repo, 'grade-ep-gap', { must: true })
+    const pending = await repo.pendingCount()
+    await upgradeSetups(repo)
+    expect(await repo.pendingCount()).toBe(pending)
+    expect(await names(repo, 'EP')).toEqual(['★재료', '★갭', '소외', '성장'])
+  })
+
+  it('are there on a fresh install, and a switched-off item leaves the list', async () => {
+    const { repo } = await device()
+    await ensureDefaults(repo)
+    expect(await names(repo, 'VCP 돌파')).toHaveLength(5)
+    expect(await gradeRulesFor(repo, '일목균형표')).toEqual([])
+    await repo.put('Rules', { id: 'grade-vcp-room', active: false })
+    expect(await names(repo, 'VCP 돌파')).toEqual(['시장', '주도주', '★수축', '이평선'])
+  })
+
+  it('the answer is kept with the buy checks and survives the backend', async () => {
+    const { repo, engine } = await device()
+    const p = await createPlannedTrade(repo, { position: { ticker: 'A', market: 'KR', direction: 'long', setup: 'EP', original_stop: 9 }, plan: { plan_entry: 10, plan_qty: 10, pre_condition: { sleep: 4 } } })
+    const check = { setup: 'EP', items: { a: true, b: false }, grade: 'A' as const, at: '2026-12-31T01:00:00.000Z' }
+    await saveEntryChecks(repo, p.id, { buy_check: { setup: 'EP', items: { x: true }, at: check.at }, setup_check: check })
+    expect((await engine.syncNow())!.rejected).toBe(0)
+    const other = await device()
+    await other.engine.syncNow()
+    const pre = (await loadTrade(other.repo, p.id))!.plan!.pre_condition
+    expect(pre).toMatchObject({ sleep: 4 })
+    expect(readSetupCheck(pre)).toEqual(check)
+    expect(readBuyCheck(pre)?.items).toEqual({ x: true })
   })
 })
 

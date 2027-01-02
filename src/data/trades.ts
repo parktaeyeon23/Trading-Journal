@@ -4,6 +4,7 @@
  */
 import { pyramidState } from '../core/pyramid'
 import type { BuyCheck } from '../core/buyChecks'
+import type { SetupCheck } from '../core/setupGrade'
 import { compareFills, entrySide, positionPnl } from '../core/pnl'
 import { deriveStatus, summarizeTrade, type TradeSummary } from '../core/trade'
 import { cachedRead } from './readCache'
@@ -162,12 +163,14 @@ export async function updatePlan(repo: LocalRepo, position: Position, plan: Plan
   }
 }
 
-/** Keeps the "매수 직전" answers with the plan, next to the pre-market condition. */
-export async function saveBuyCheck(repo: LocalRepo, positionId: string, check: BuyCheck): Promise<void> {
+/** Keeps the answers given at the first buy with the plan, next to the pre-market condition. */
+export async function saveEntryChecks(repo: LocalRepo, positionId: string, checks: { buy_check?: BuyCheck; setup_check?: SetupCheck | null }): Promise<void> {
   const t = await loadTrade(repo, positionId)
   if (!t?.plan) return
-  await repo.put('Plans', { id: t.plan.id, pre_condition: { ...(t.plan.pre_condition as object | null), buy_check: check } })
+  await repo.put('Plans', { id: t.plan.id, pre_condition: { ...(t.plan.pre_condition as object | null), ...checks } })
 }
+
+export const saveBuyCheck = (repo: LocalRepo, positionId: string, check: BuyCheck): Promise<void> => saveEntryChecks(repo, positionId, { buy_check: check })
 
 /** Moves every trade (deleted ones too, they can be restored) and rule from one setup name to another. */
 export async function renameSetup(repo: LocalRepo, from: string, to: string): Promise<void> {

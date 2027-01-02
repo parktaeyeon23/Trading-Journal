@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { readBuyCheck } from '../../core/buyChecks'
 import { formatMoney, formatPct, formatPrice } from '../../core/format'
 import { entrySide } from '../../core/pnl'
+import { setupCheckFor } from '../../core/setupGrade'
 import { firstTarget, TARGET_R, targetTaken } from '../../core/target'
 import { Chartbook } from '../chartbook/Chartbook'
 import { useData } from '../../data/dataStore'
@@ -10,7 +11,7 @@ import { loadTrade, TRADE_ENTITIES } from '../../data/trades'
 import type { Fill, StopChange } from '../../data/types'
 import { PencilIcon } from '../../ui/icons'
 import { hrefFor, navigate } from '../../ui/routes'
-import { GradeBadge, PnlText } from '../../ui/TradeBits'
+import { GradeBadge, PnlText, SetupGradeChip } from '../../ui/TradeBits'
 import { currencyOf, shortDateTime, STATUS_LABEL } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { BuyCheckSummary } from './BuyChecklist'
@@ -19,6 +20,7 @@ import { FillSheet } from './FillSheet'
 import { FillTimeSheet } from './FillTimeSheet'
 import { PlanSheet } from './PlanSheet'
 import { ReviewForm } from './ReviewForm'
+import { SetupCheckSummary } from './SetupChecklist'
 import { SplitNote } from './SplitNote'
 import { SplitSheet } from './SplitSheet'
 import { StopSheet } from './StopSheet'
@@ -48,6 +50,7 @@ export function TradeDetail({ id }: { id: string }) {
   const outSide = inSide === 'buy' ? 'sell' : 'buy'
   const close = () => setOpen(null)
   const buyCheck = readBuyCheck(trade.plan?.pre_condition)
+  const setupCheck = setupCheckFor(trade.plan?.pre_condition, p.setup)
   // Planned size until the first fill, then what was actually bought.
   const target = closed ? null : firstTarget({ direction: p.direction, entry: s.firstEntry ?? trade.plan?.plan_entry, stop: p.original_stop, qty: s.pnl.entryQty || trade.plan?.plan_qty })
   const targetDone = !!target && targetTaken(p.direction, trade.fills, target.price)
@@ -67,6 +70,7 @@ export function TradeDetail({ id }: { id: string }) {
               {p.market} · {p.direction === 'long' ? '롱' : '숏'}
             </span>
             {p.setup && <span className="chip">{p.setup}</span>}
+            <SetupGradeChip grade={setupCheck?.grade} />
             <span className={`chip chip-status-${p.status}`}>{STATUS_LABEL[p.status]}</span>
             {p.no_plan && <span className="chip chip-bad">무계획 진입</span>}
           </div>
@@ -148,6 +152,7 @@ export function TradeDetail({ id }: { id: string }) {
                 )}
                 {trade.plan.target_rule && <p className="help">목표·익절: {trade.plan.target_rule}</p>}
                 {buyCheck && <BuyCheckSummary check={buyCheck} />}
+                {setupCheck && <SetupCheckSummary check={setupCheck} />}
               </>
             ) : (
               <p className="help">계획 없이 시작한 트레이드입니다. 지금 계획을 적어도 무계획 진입 표시는 남습니다.</p>

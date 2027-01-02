@@ -5,6 +5,7 @@ import { PYRAMID_PRESETS, splitStages } from '../../core/pyramid'
 import { openRiskPct, type Bar } from '../../core/risk'
 import { DEFAULT_MAX_POSITION_PCT, sizePosition, type Direction, type SizingError } from '../../core/sizing'
 import { adrPct, atrStop, dayExtremeStop, swingStop } from '../../core/stops'
+import { setupCheckOf } from '../../core/setupGrade'
 import { firstTarget, TARGET_R } from '../../core/target'
 import { tradeDate } from '../../core/calendar'
 import { setAccountSize } from '../../data/accounts'
@@ -15,6 +16,8 @@ import { readSetting, SETTING_KEYS } from '../../data/settings'
 import { createPlannedTrade } from '../../data/trades'
 import type { Market } from '../../data/types'
 import { hrefFor } from '../../ui/routes'
+import { SetupChecklist } from '../trades/SetupChecklist'
+import { useGradeRules } from '../trades/useGradeRules'
 import { SetupPicker } from '../trades/SetupPicker'
 
 type QuoteState =
@@ -65,6 +68,8 @@ export function CalculatorScreen() {
   const [atrMult, setAtrMult] = useState('1.5')
   const [setup, setSetup] = useState('')
   const [askSetup, setAskSetup] = useState(false)
+  const [marks, setMarks] = useState<Record<string, boolean>>({})
+  const gradeRules = useGradeRules(setup.trim())
   const [weightsKey, setWeightsKey] = useState('50/30/20')
   const [useCapped, setUseCapped] = useState(true)
   const [quote, setQuote] = useState<QuoteState>({ kind: 'idle' })
@@ -175,8 +180,10 @@ export function CalculatorScreen() {
   async function sendToTrade(withoutSetup = false) {
     if (!repo || !result || !chosen || chosen.qty <= 0) return
     if (!setup.trim() && !withoutSetup) return setAskSetup(true)
+    const setupCheck = setupCheckOf(setup.trim(), gradeRules ?? [], marks, null)
     setAskSetup(false)
     setSetup('')
+    setMarks({})
     const ticker = symbol.trim().toUpperCase()
     const at = nowIso()
     const position = await createPlannedTrade(repo, {
@@ -195,6 +202,7 @@ export function CalculatorScreen() {
         rpt_pct: rptPct,
         risk_amount: chosen.riskAmount,
         pyramid_plan: { preset: weightsKey, weights, stages },
+        ...(setupCheck && { pre_condition: { setup_check: setupCheck } }),
         calc_snapshot: {
           at,
           input: { market, symbol: ticker, direction, account, rptPct, entry, stop, maxPositionPct: limits.maxPositionPct },
@@ -429,6 +437,7 @@ export function CalculatorScreen() {
                       if (s.trim()) setAskSetup(false)
                     }}
                   />
+                  {!!gradeRules?.length && <SetupChecklist setup={setup.trim()} rules={gradeRules} ticked={marks} onTick={(id, on) => setMarks((m) => ({ ...m, [id]: on }))} />}
                   {askSetup && (
                     <p className="notice notice-warn" role="alert">
                       셋업을 고르면 셋업별 성적과 매수 직전 체크리스트에 들어갑니다.{' '}

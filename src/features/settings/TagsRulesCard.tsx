@@ -99,7 +99,7 @@ export function RulesCard() {
       <p className="help" style={{ margin: 0 }}>
         {current === DONT_RULES
           ? '복기의 "다음 행동 규칙"에서 승격한 항목입니다. 노트의 장전 체크에 표시됩니다.'
-          : `"매수 직전"을 켠 규칙은 "${current}" 계획과 매수 화면에 나오고, 복기에 이어집니다. 끄면 복기에서만 묻습니다. 가점은 등급에 넣지 않습니다.`}
+          : `"매수 직전"은 계획과 매수 화면에 나오고 복기에 이어집니다. "셋업 등급"은 체크한 개수로 A+–C를 매기는 목록이고, ★는 빠지면 최고 B인 핵심 항목입니다. 둘 다 끄면 복기에서만 묻습니다. "이름: 기준"으로 적으면 이름이 굵게 나옵니다.`}
       </p>
       <ul className="edit-list">
         {list.map((r) => (
@@ -114,9 +114,17 @@ export function RulesCard() {
           >
             {current !== DONT_RULES && (
               <span className="rule-kind">
-                <button type="button" className="pill" aria-pressed={!!meta[r.id]?.buy} aria-label={`${r.text} 매수 직전`} onClick={() => repo && void writeRuleMeta(repo, r.id, meta[r.id]?.buy ? { buy: false } : { buy: true, must: meta[r.id]?.must ?? true })}>
+                <button type="button" className="pill" aria-pressed={!!meta[r.id]?.buy} aria-label={`${r.text} 매수 직전`} onClick={() => repo && void writeRuleMeta(repo, r.id, meta[r.id]?.buy ? { buy: false } : { buy: true, grade: false, must: meta[r.id]?.grade ? true : (meta[r.id]?.must ?? true) })}>
                   매수 직전
                 </button>
+                <button type="button" className="pill" aria-pressed={!!meta[r.id]?.grade} aria-label={`${r.text} 셋업 등급`} onClick={() => repo && void writeRuleMeta(repo, r.id, meta[r.id]?.grade ? { grade: false } : { grade: true, buy: false, must: false })}>
+                  셋업 등급
+                </button>
+                {meta[r.id]?.grade && (
+                  <button type="button" className="pill" aria-pressed={!!meta[r.id].must} aria-label={`${r.text} 핵심`} onClick={() => repo && void writeRuleMeta(repo, r.id, { must: !meta[r.id].must })}>
+                    ★
+                  </button>
+                )}
                 {meta[r.id]?.buy && (
                   <button type="button" className="pill" aria-pressed={!!meta[r.id].must} aria-label={`${r.text} 필수`} onClick={() => repo && void writeRuleMeta(repo, r.id, { must: !meta[r.id].must })}>
                     {meta[r.id].must ? '필수' : '가점'}

@@ -1,3 +1,4 @@
+import { setupCheckFor } from '../../core/setupGrade'
 import { useState, type ReactNode } from 'react'
 import { formatPrice } from '../../core/format'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
@@ -5,7 +6,7 @@ import { Gallery } from '../chartbook/Gallery'
 import { postChartDays } from '../chartbook/postChart'
 import { todayKst } from '../calendar/calText'
 import type { PositionStatus } from '../../data/types'
-import { GradeBadge, PnlText } from '../../ui/TradeBits'
+import { GradeBadge, PnlText, SetupGradeChip } from '../../ui/TradeBits'
 import { hrefFor } from '../../ui/routes'
 import { currencyOf, shortDateTime, tradeName } from '../../ui/tradeText'
 import { useMedia } from '../../ui/useMedia'
@@ -235,6 +236,7 @@ function TradeRow({ t, pick }: { t: TradeBundle; pick?: Pick }) {
   const rules = checklist ? Object.values(checklist) : null
   const last = t.fills.at(-1)
   const postDays = postChartDays(t, todayKst())
+  const setupGrade = setupCheckFor(t.plan?.pre_condition, p.setup)?.grade
   const closed = p.status === 'review_pending' || p.status === 'done'
   const price = (n: number | null | undefined) => (n ? formatPrice(n, currency) : '—')
 
@@ -251,6 +253,7 @@ function TradeRow({ t, pick }: { t: TradeBundle; pick?: Pick }) {
         {p.setup ?? <span className="faint">—</span>}
       </span>
       <span className="tr-flags" role="cell">
+        <SetupGradeChip grade={setupGrade} />
         {p.no_plan && <span className="chip chip-bad">무계획</span>}
         {postDays !== null && <span className="chip chip-warn">사후 차트</span>}
       </span>
@@ -290,6 +293,7 @@ function TradeCard({ t, pick }: { t: TradeBundle; pick?: Pick }) {
   const rules = checklist ? Object.values(checklist) : null
   const last = t.fills.at(-1)
   const postDays = postChartDays(t, todayKst())
+  const setupGrade = setupCheckFor(t.plan?.pre_condition, p.setup)?.grade
 
   return (
     <Entry t={t} pick={pick} className="trade-card">
@@ -301,6 +305,7 @@ function TradeCard({ t, pick }: { t: TradeBundle; pick?: Pick }) {
             {p.market} · {p.direction === 'long' ? '롱' : '숏'}
             {p.setup ? ` · ${p.setup}` : ''}
           </span>
+          <SetupGradeChip grade={setupGrade} />
           {p.no_plan && <span className="chip chip-bad">무계획</span>}
           {postDays !== null && <span className="chip chip-warn">사후 차트 필요</span>}
         </div>

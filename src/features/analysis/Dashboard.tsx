@@ -24,6 +24,7 @@ import {
 } from '../../core/analysis'
 import { combinedPoints, type AccountPoint } from '../../core/account'
 import { ruleGaps } from '../../core/buyChecks'
+import { SETUP_GRADES, type SetupGrade } from '../../core/setupGrade'
 import { addDays } from '../../core/calendar'
 import { amountText, breakdownTitle, resultHeadline, sides, sidesTitle, type StripRow } from '../../core/story'
 import { formatCompact, formatMoney, formatPct, formatR, formatSignedPct } from '../../core/format'
@@ -73,15 +74,18 @@ const TAG_FAMILIES: { f: Tag['family']; label: string }[] = [
 const REGIME_LABEL: Record<string, string> = { trend: '추세장', transition: '전환', range: '횡보', '(없음)': '(미입력)' }
 /** Losses past this are worth a look: a planned stop costs about 1R plus fees. */
 const BIG_LOSS_R = -1.1
-type BreakTab = 'setup' | 'reason' | 'market' | 'weekday' | 'hold' | 'regime'
+type BreakTab = 'setup' | 'sgrade' | 'reason' | 'market' | 'weekday' | 'hold' | 'regime'
 const BREAK_TABS: { v: BreakTab; label: string }[] = [
   { v: 'setup', label: '셋업' },
+  { v: 'sgrade', label: '셋업 등급' },
   { v: 'reason', label: '진입 근거' },
   { v: 'market', label: '시장' },
   { v: 'weekday', label: '요일' },
   { v: 'hold', label: '보유기간' },
   { v: 'regime', label: '국면' },
 ]
+
+const gradeAt = (key: string) => (key.startsWith('(') ? 9 : SETUP_GRADES.indexOf(key as SetupGrade))
 
 function initialPeriod(param: string | null): { kind: PeriodSel; anchor: string } {
   if (param && /^\d{4}-\d{2}$/.test(param)) return { kind: 'month', anchor: `${param}-01` }
@@ -154,6 +158,7 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
     const reasonIds = new Set(base.tags.filter((t) => t.family === 'reason').map((t) => t.id))
     const keysOf: Record<BreakTab, (t: AnaTrade) => string[]> = {
       setup: (t) => [t.setup ?? '(셋업 없음)'],
+      sgrade: (t) => [t.setupGrade ?? '(등급 없음)'],
       reason: (t) => {
         const r = t.tagIds.filter((id) => reasonIds.has(id))
         return r.length ? r : ['(근거 태그 없음)']
@@ -164,6 +169,8 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
       regime: (t) => [t.regime ?? '(없음)'],
     }
     let rows = breakdown(shown, keysOf[tab], val)
+    // A+ first, trades bought without a grade last.
+    if (tab === 'sgrade') rows = [...rows].sort((a, b) => gradeAt(a.key) - gradeAt(b.key))
     if (tab === 'weekday') rows = [...rows].sort((a, b) => WEEKDAY_KEYS.indexOf(a.key) - WEEKDAY_KEYS.indexOf(b.key))
     if (tab === 'hold') rows = [...rows].sort((a, b) => HOLD_BUCKETS.findIndex((x) => x.key === a.key) - HOLD_BUCKETS.findIndex((x) => x.key === b.key))
     return {

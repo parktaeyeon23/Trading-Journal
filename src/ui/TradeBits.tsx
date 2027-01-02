@@ -9,6 +9,12 @@ export function GradeBadge({ grade, size = 'small' }: { grade: string | null | u
   )
 }
 
+/** 셋업 등급 (A+ … C), judged before buying. Named, so it is not taken for the execution grade next to it. */
+export function SetupGradeChip({ grade }: { grade: string | null | undefined }) {
+  if (!grade) return null
+  return <span className={`chip setup-grade setup-grade-${grade === 'A+' ? 'top' : grade}`}>셋업 {grade}</span>
+}
+
 /** Money or R colored by sign (KR convention: profit red, loss blue). */
 export function PnlText({ value, kind, currency, className = '' }: { value: number | null | undefined; kind: 'money' | 'r'; currency?: Currency; className?: string }) {
   if (value === null || value === undefined || !Number.isFinite(value)) return <span className={`num faint ${className}`}>—</span>

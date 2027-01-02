@@ -32,7 +32,7 @@ node .claude/skills/verify-alpha-journal/scripts/verify.mjs doctor
 node .claude/skills/verify-alpha-journal/scripts/verify.mjs trade fees
 ```
 
-이름: `trade` `checklist` `times` `delete` `fees` `calculator` `split` `account` `calendar` `analysis` `backup` `layout`. 종료 코드 0 통과, 1 실패, 2 실행 불가.
+이름: `trade` `checklist` `grade` `times` `delete` `fees` `calculator` `split` `account` `calendar` `analysis` `backup` `layout`. 종료 코드 0 통과, 1 실패, 2 실행 불가.
 버튼·입력은 화면 글자와 aria-label로 찾는다. 문구를 바꾸면 드라이버도 함께 바꾼다.
 
 ## Evidence

@@ -2,8 +2,9 @@
  * Setups and their "매수 직전" checklists: which rules are asked before buying,
  * and the one-time update that brings existing data to them.
  */
+import { gradeRules, type GradeRule } from '../core/setupGrade'
 import { buyRules, mergeRuleMeta, type BuyRule, type RuleMeta, type RuleMetaMap } from '../core/buyChecks'
-import { BUY_RULES, settleDefaults } from './defaults'
+import { BUY_RULES, GRADE_RULES, settleDefaults } from './defaults'
 import type { LocalRepo } from './repo'
 import { SAVED_VIEWS_KEY, readSavedViews } from './savedViews'
 import { readSetting, writeSetting } from './settings'
@@ -12,9 +13,13 @@ import { renameSetup, rulesForSetup } from './trades'
 
 export const RULE_META_KEY = 'rule_meta'
 const UPGRADE_KEY = 'setup_upgrade'
-const UPGRADE = 1
+/** 1: buy checklists. 2: setup grade lists. */
+const UPGRADE = 2
 
-const DEFAULT_META: RuleMetaMap = Object.fromEntries(BUY_RULES.map((r, i) => [r.id, { buy: true, must: r.must, sort: i }]))
+const DEFAULT_META: RuleMetaMap = Object.fromEntries([
+  ...BUY_RULES.map((r, i) => [r.id, { buy: true, must: r.must, sort: i }]),
+  ...GRADE_RULES.map((r, i) => [r.id, { grade: true, must: !!r.key, sort: i }]),
+])
 
 /** Earlier built-in rules these replace. Switched off (not deleted), and only if never reworded. */
 const RETIRED: Record<string, string> = {
@@ -35,22 +40,27 @@ export async function writeRuleMeta(repo: LocalRepo, id: string, patch: RuleMeta
   await writeSetting(repo, RULE_META_KEY, { ...saved, [id]: { ...saved[id], ...patch } })
 }
 
-/** The entities buyRulesFor reads. */
+/** The entities buyRulesFor and gradeRulesFor read. */
 export const BUY_RULE_ENTITIES = ['Rules', 'Settings'] as const
 
 export async function buyRulesFor(repo: LocalRepo, setup: string | null | undefined): Promise<BuyRule[]> {
   return buyRules(rulesForSetup(await repo.list('Rules'), setup), await readRuleMeta(repo))
 }
 
+export async function gradeRulesFor(repo: LocalRepo, setup: string | null | undefined): Promise<GradeRule[]> {
+  return gradeRules(rulesForSetup(await repo.list('Rules'), setup), await readRuleMeta(repo))
+}
+
 // ---------- one-time update ----------
 
 /**
- * Brings the account to the buy checklists. Runs after a successful sync only:
+ * Brings the account to the buy checklists and the setup grade lists. Runs after a successful sync only:
  * a device that has not caught up yet would write old copies over newer ones. The flag is synced, so it happens once per
  * account and later edits or deletions stay.
  */
 export async function upgradeSetups(repo: LocalRepo): Promise<void> {
-  if ((await readSetting<number>(repo, UPGRADE_KEY, 0)) < UPGRADE) {
+  const done = await readSetting<number>(repo, UPGRADE_KEY, 0)
+  if (done < 1) {
     const tags = (await repo.list('Tags')).filter((t) => t.family === 'setup')
     const old = tags.find((t) => t.id === 'tag-setup-pullback' && t.name === '눌림목')
     if (old && !tags.some((t) => t.name === 'Pullback')) await repo.put('Tags', { id: old.id, name: 'Pullback' })
@@ -67,8 +77,11 @@ export async function upgradeSetups(repo: LocalRepo): Promise<void> {
       const r = rules.find((x) => x.id === id)
       if (r && r.active !== false && r.text === text) await repo.put('Rules', { id, active: false })
     }
-    await writeSetting(repo, UPGRADE_KEY, UPGRADE)
   }
+  if (done < 2) {
+    for (const r of GRADE_RULES) if (!(await repo.get('Rules', r.id))) await repo.put('Rules', { id: r.id, setup: r.setup, text: r.text, active: true })
+  }
+  if (done < UPGRADE) await writeSetting(repo, UPGRADE_KEY, UPGRADE)
   await followRenames(repo)
 }
 

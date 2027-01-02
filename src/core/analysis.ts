@@ -11,6 +11,7 @@ import { addDays, tradeDate, weekdayMon0, type CalMarket } from './calendar'
 import { rateOn } from './fx'
 import { compareFills, entrySide, positionPnl, type PnlFill } from './pnl'
 import { excursion, sameShareUnits, type Bar } from './risk'
+import type { SetupGrade } from './setupGrade'
 import type { Direction } from './sizing'
 
 export type Grade = 'A' | 'B' | 'C' | 'D'
@@ -29,6 +30,8 @@ export interface AnaTrade {
   checklist: Record<string, boolean> | null
   /** "매수 직전" answers saved at the first buy; null when it was not used. */
   buyChecks: Record<string, boolean> | null
+  /** 셋업 등급 fixed at the first buy. */
+  setupGrade?: SetupGrade | null
   entryDate: string
   exitDate: string
   /** Calendar days from first entry to last exit (0 = same day). */
@@ -59,6 +62,7 @@ export interface AnaTradeInput {
   noPlan?: boolean
   checklist?: Record<string, boolean> | null
   buyChecks?: Record<string, boolean> | null
+  setupGrade?: SetupGrade | null
   tags: { tagId: string; phase?: string | null }[]
   fills: PnlFill[]
   oneR: number | null
@@ -99,6 +103,7 @@ export function buildAnaTrade(t: AnaTradeInput): AnaTrade | null {
     emotionTagIds: t.tags.filter((x) => x.phase).map((x) => x.tagId),
     checklist: t.checklist ?? null,
     buyChecks: t.buyChecks ?? null,
+    setupGrade: t.setupGrade ?? null,
     entryDate,
     exitDate,
     holdDays: Math.round((Date.parse(exitDate) - Date.parse(entryDate)) / DAY),

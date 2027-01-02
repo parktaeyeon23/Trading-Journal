@@ -2,6 +2,7 @@ import type { AccountPoint } from '../../core/account'
 import { buildAnaTrade, type AnaTrade } from '../../core/analysis'
 import { readBuyCheck, type RuleMetaMap } from '../../core/buyChecks'
 import type { Bar } from '../../core/risk'
+import { setupCheckFor } from '../../core/setupGrade'
 import { readAllAccountPoints } from '../../data/accounts'
 import { cacheSymbolOf } from '../../data/barBackfill'
 import type { LocalRepo } from '../../data/repo'
@@ -51,6 +52,7 @@ async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
   const trades: AnaTrade[] = []
   for (const t of bundles) {
     const buy = readBuyCheck(t.plan?.pre_condition)
+    const graded = setupCheckFor(t.plan?.pre_condition, t.position.setup)
     const a = buildAnaTrade({
       id: t.position.id,
       market: t.position.market,
@@ -61,6 +63,7 @@ async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
       noPlan: t.position.no_plan,
       checklist: (t.review?.checklist ?? null) as Record<string, boolean> | null,
       buyChecks: buy?.at && buy.setup === (t.position.setup ?? null) ? buy.items : null,
+      setupGrade: graded?.at ? graded.grade : null,
       tags: t.tags.map((x) => ({ tagId: x.tag_id, phase: x.phase })),
       fills: t.fills,
       oneR: t.summary.oneR,
