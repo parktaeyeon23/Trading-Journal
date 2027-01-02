@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   MCD_GRADES,
+  assetAlerts,
   breakerState,
   cleanOptionValue,
   defaultSession,
@@ -11,6 +12,8 @@ import {
   marketSession,
   needsLatest,
   optionAge,
+  riskText,
+  staleCommentary,
   shortStamp,
 } from '../../src/core/marketCondition'
 
@@ -112,5 +115,27 @@ describe('needsLatest', () => {
     expect(needsLatest('2026-11-30T23:21', '2026-12-01T00:40')).toBe(true)
     expect(needsLatest('2026-12-01T00:40', '2026-12-01T00:40')).toBe(false)
     expect(needsLatest('2026-12-01T00:40', null)).toBe(false)
+  })
+})
+
+describe('코드 판정', () => {
+  const r = { asof: '2026-12-30', grade: '관망' as const, odds_pct: 27, base_pct: 14, power: '높음' }
+  it('등급을 과거 비율로 읽고, 구분력이 낮은 시장은 그렇게 말한다', () => {
+    expect(riskText(r)).toBe('관망이던 날의 27%가 20거래일 안에 5% 넘게 빠졌습니다 (평소 14%)')
+    expect(riskText({ ...r, power: '낮음' })).toContain('참고만')
+    expect(riskText({ ...r, odds_pct: null })).toBeNull()
+  })
+  it('등급만 새로 계산한 날에는 해설 시각을 알린다', () => {
+    expect(staleCommentary({ judged_at: '2026-12-31T07:10', commentary_at: '2026-12-27T21:08' })).toBe('2026-12-27T21:08')
+    expect(staleCommentary({ judged_at: '2026-12-27T21:08', commentary_at: '2026-12-27T21:08' })).toBeNull()
+    expect(staleCommentary({ judged_at: '2026-12-27T21:08' })).toBeNull()
+  })
+})
+
+describe('assetAlerts', () => {
+  const item = (state: '우호' | '보통' | '주의' | '위험') => ({ name: 'x', state, value: '', line: '' })
+  it('조심할 항목만 센다', () => {
+    expect(assetAlerts([{ name: '채권', score: 0, state: '보통', items: [item('우호'), item('주의')] }, { name: '환율', score: -1.5, state: '위험', items: [item('주의'), item('위험')] }])).toBe('위험 1 · 주의 2')
+    expect(assetAlerts([{ name: '채권', score: 1, state: '우호', items: [item('우호'), item('보통')] }])).toBe('')
   })
 })

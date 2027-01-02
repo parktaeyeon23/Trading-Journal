@@ -140,3 +140,59 @@ export function cleanOptionValue(name: string, raw: string): string {
 export function needsLatest(cachedAt: string | null | undefined, serverAt: string | null | undefined): boolean {
   return !!serverAt && serverAt !== cachedAt
 }
+
+/** 서버의 코드 판정 (Code.gs ruleJudge). */
+export interface McdRule {
+  /** 계산에 쓴 마지막 종가 날짜. */
+  asof: string
+  grade: McdGrade
+  /** 이 등급이 시작된 날. */
+  since?: string | null
+  next_up?: string | null
+  next_down?: string | null
+  /** 2013년 이후 같은 등급이던 날, 20거래일 안에 5% 넘게 빠진 비율(%). */
+  odds_pct?: number | null
+  /** 등급과 상관없는 전체 평균(%). */
+  base_pct?: number | null
+  /** 등급이 위험을 가른 정도. */
+  power?: string | null
+  /** 다른 자산 묶음별 상태 (L6의 근거). */
+  assets?: McdAssetGroup[] | null
+}
+
+export type McdState = '우호' | '보통' | '주의' | '위험'
+
+/** 다른 자산 한 항목: 값, 통상 쓰는 기준선, 그 기준으로 본 상태. */
+export interface McdAssetItem {
+  name: string
+  state: McdState
+  value: string
+  line: string
+}
+
+/** 채권·환율·유가와 원자재·가상화폐 중 한 묶음. 점수는 항목 평균. */
+export interface McdAssetGroup {
+  name: string
+  score: number
+  state: McdState
+  items: McdAssetItem[]
+}
+
+/** 상태별 항목 수: "위험 1 · 주의 4". 둘 다 없으면 빈 문자열. */
+export function assetAlerts(groups: McdAssetGroup[]): string {
+  const all = groups.flatMap((g) => g.items)
+  const n = (s: McdState) => all.filter((x) => x.state === s).length
+  return (['위험', '주의'] as const).filter((s) => n(s)).map((s) => `${s} ${n(s)}`).join(' · ')
+}
+
+/** 등급을 숫자로 읽는 한 줄. 예측이 아니라 과거 비율이다. */
+export function riskText(r: McdRule): string | null {
+  if (typeof r.odds_pct !== 'number' || typeof r.base_pct !== 'number') return null
+  const weak = r.power === '낮음' ? '. 이 시장은 등급이 위험을 잘 가르지 못했으니 참고만 하세요' : ''
+  return `${r.grade}이던 날의 ${r.odds_pct}%가 20거래일 안에 5% 넘게 빠졌습니다 (평소 ${r.base_pct}%)${weak}`
+}
+
+/** 해설이 등급보다 오래됐으면 그 시각, 같으면 null. */
+export function staleCommentary(d: { judged_at?: string; commentary_at?: string | null } | null | undefined): string | null {
+  return d?.commentary_at && d.judged_at && d.commentary_at < d.judged_at ? d.commentary_at : null
+}

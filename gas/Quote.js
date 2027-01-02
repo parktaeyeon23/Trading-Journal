@@ -16,6 +16,9 @@ var MARKET_SERIES = { KOSPI: '^KS11', KOSDAQ: '^KQ11', SPX: '^GSPC', NASDAQ: '^I
 var QUOTE_MARKETS = ['KR', 'US', 'IDX']
 var SERIES_HOUR = 7
 var SERIES_MINUTE = 30
+/** After the KR close (15:30, quotes ~20 min late). */
+var KR_CLOSE_HOUR = 16
+var KR_CLOSE_MINUTE = 15
 
 var BARS_MAX_DAYS = 800
 
@@ -248,20 +251,55 @@ function refreshMarketSeries(range) {
       failed.push(key + ': ' + (e && e.message))
     }
   })
+  // The same morning run covers both markets' last close.
+  var held = refreshHoldings()
   Logger.log('시장 시세 갱신: ' + done.join(', ') + (failed.length ? ' / 실패: ' + failed.join('; ') : ''))
-  return { done: done, failed: failed }
+  return { done: done, failed: failed, holdings: held }
+}
+
+/**
+ * Refreshes the daily bars of every open position, so the app shows unrealized
+ * P&L at the last close on all devices. One failing symbol does not stop the others.
+ * @param {string=} market only this market ('KR' | 'US').
+ */
+function refreshHoldings(market) {
+  var only = market === 'KR' || market === 'US' ? market : null
+  var table = openTable_(getSpreadsheet_(), 'Positions')
+  var seen = {}
+  var out = { done: [], failed: [] }
+  table.rows.forEach(function (p) {
+    var ticker = String(p.ticker || '').trim().toUpperCase()
+    var key = p.market + ':' + ticker
+    if (p.deleted === true || p.status !== 'open' || !ticker || seen[key] || (only && p.market !== only)) return
+    seen[key] = true
+    try {
+      getQuote_(ticker, p.market)
+      out.done.push(key)
+    } catch (e) {
+      out.failed.push(key + ': ' + (e && e.message))
+    }
+  })
+  Logger.log('보유 종목 시세 갱신: ' + (out.done.join(', ') || '없음') + (out.failed.length ? ' / 실패: ' + out.failed.join('; ') : ''))
+  return out
+}
+
+/** Trigger target: KR positions right after the KR close. */
+function refreshKrClose() {
+  return refreshHoldings('KR')
 }
 
 /**
  * Run once from the editor. Fills the last year of index/FX bars now, then
- * refreshes them every morning around 07:30 Asia/Seoul (after the US close).
- * Safe to run again: there is always exactly one such trigger.
+ * refreshes them and the open positions every morning around 07:30 Asia/Seoul
+ * (after the US close), and KR positions again around 16:15 (after the KR close).
+ * Safe to run again: there is always exactly one trigger of each.
  */
 function installMarketTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'refreshMarketSeries') ScriptApp.deleteTrigger(t)
+    if (['refreshMarketSeries', 'refreshKrClose'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t)
   })
   ScriptApp.newTrigger('refreshMarketSeries').timeBased().everyDays(1).atHour(SERIES_HOUR).nearMinute(SERIES_MINUTE).create()
+  ScriptApp.newTrigger('refreshKrClose').timeBased().everyDays(1).atHour(KR_CLOSE_HOUR).nearMinute(KR_CLOSE_MINUTE).create()
   refreshMarketSeries('1y')
-  Logger.log('매일 ' + SERIES_HOUR + '시 ' + SERIES_MINUTE + '분 무렵 지수·환율 갱신이 예약됐습니다.')
+  Logger.log('매일 ' + SERIES_HOUR + '시 ' + SERIES_MINUTE + '분 무렵 지수·환율·보유 종목, ' + KR_CLOSE_HOUR + '시 ' + KR_CLOSE_MINUTE + '분 무렵 한국 보유 종목 갱신이 예약됐습니다.')
 }

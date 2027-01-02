@@ -2,13 +2,12 @@ import { useMemo } from 'react'
 import { dailyBuckets, tradeEvents, type CalEvent, type DayBucket, type UnitContext } from '../../core/calendar'
 import { readAllAccountPoints } from '../../data/accounts'
 import type { LocalRepo } from '../../data/repo'
+import { FX_SYMBOL } from '../../data/queries'
 import { cachedRead } from '../../data/readCache'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import type { Tag } from '../../data/types'
 import { useFilters } from '../../ui/filterStore'
 import { useRepoQuery } from '../../ui/useRepoQuery'
-
-export const FX_SYMBOL = 'IDX:USDKRW'
 
 export interface CalendarBase {
   trades: TradeBundle[]

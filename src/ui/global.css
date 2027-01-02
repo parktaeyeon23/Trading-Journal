@@ -395,6 +395,10 @@ a.btn-primary:hover {
   background: var(--alert-bg);
   color: var(--alert-text);
 }
+.chip-good {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
 
 .log {
   list-style: none;
@@ -3047,7 +3051,7 @@ p.week-memo.faint {
 }
 .trade-row {
   display: grid;
-  grid-template-columns: minmax(150px, 1.3fr) minmax(72px, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.5fr) minmax(96px, 1fr) 40px 76px 120px;
+  grid-template-columns: minmax(150px, 1.3fr) minmax(72px, 0.8fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(112px, 1.1fr) 40px 64px 152px;
   align-items: center;
   gap: 12px;
   min-height: var(--touch);
@@ -3085,6 +3089,50 @@ p.week-memo.faint {
 .tr-num {
   text-align: right;
   white-space: nowrap;
+}
+.tr-two {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+/* Open positions valued at the last close (trades list and calendar) */
+.holdings-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+.holdings-total .btn {
+  align-self: center;
+}
+.holdings-sum {
+  font-size: 20px;
+  font-weight: 700;
+}
+.holdings-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+.holdings-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: var(--touch);
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+.holdings-line:hover {
+  background: var(--surface-muted);
+  color: inherit;
 }
 /* Phones: less padding so dense cards (calendar grid) keep their width. */
 @media (max-width: 899px) {
@@ -3275,6 +3323,63 @@ p.week-memo.faint {
 .mcd-ev strong {
   color: var(--text);
   font-weight: 600;
+}
+.mcd-note {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+}
+.mcd-line {
+  margin: 2px 0 0;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.mcd-h small {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.mcd-assets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 28px;
+}
+.mcd-asset-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.mcd-asset-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mcd-asset-group li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--divider);
+  font-size: 13px;
+}
+.mcd-asset-group .chip {
+  align-self: start;
+  justify-content: center;
+}
+@media (max-width: 899px) {
+  .mcd-assets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.mcd-rule {
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--gc);
+  background: var(--surface-muted);
+}
+.mcd-rule p {
+  margin: 0;
 }
 .mcd-sub {
   font-size: 14px;
@@ -3504,4 +3609,7 @@ p.week-memo.faint {
   .mcd-composer {
     bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px);
   }
+}
+.mcd-layer-note > .help {
+  grid-column: 2 / -1;
 }

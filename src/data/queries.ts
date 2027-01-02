@@ -8,6 +8,9 @@ import type { Bar } from '../core/risk'
 import type { LocalRepo } from './repo'
 import type { Market } from './types'
 
+/** USD/KRW closes in MarketCache (KRW per 1 USD). */
+export const FX_SYMBOL = 'IDX:USDKRW'
+
 /** Current stop of a position: the latest stop move, else the original stop. */
 export async function currentStop(repo: LocalRepo, positionId: string, originalStop: number | null | undefined): Promise<number | null> {
   const moves = await repo.listByPosition('StopHistory', positionId)

@@ -3,7 +3,7 @@
  * 불변 규칙의 예외: 마켓 판정은 저널 시트에 저장하지 않고 이 파일에서만 MCD 서버를 부른다.
  * 접속 정보는 이 기기 localStorage `mcd.cfg`에만 둔다 (옛 MKT_Condition 페이지와 같은 키·같은 출처라 그대로 이어진다).
  */
-import type { McdGrade, McdMarketId, McdSessionAccount } from '../core/marketCondition'
+import type { McdGrade, McdMarketId, McdRule, McdSessionAccount } from '../core/marketCondition'
 
 export const MCD_DEFAULT_URL =
   'https://script.google.com/macros/s/AKfycbwMqXRWH8wnAU1M_sUIqIs_AxrWawkf3rYKccX00UdaTO1M-Tb1jlmQB_fLx4Q_NIdw/exec'
@@ -77,9 +77,15 @@ export interface McdBreaker {
 
 export interface McdLayer {
   layer: string
-  score: number
+  /** null = 점수에 넣지 않는 참고 층 (코드 판정 서버부터). */
+  score: number | null
   evidence?: string
-  confidence?: string
+  /** AI가 덧붙인 해설. 코드가 점수를 매긴 층에만 따로 온다. */
+  note?: string | null
+  /** 이 층의 비중(%)과 점수 기준. 코드가 점수를 매긴 층에만 온다. */
+  weight?: number
+  line?: string
+  confidence?: string | null
 }
 
 export interface McdVolume {
@@ -102,7 +108,9 @@ export interface McdMarket {
   total_score: number
   headline?: string
   layers?: McdLayer[]
-  adjustment?: string
+  adjustment?: string | null
+  /** 지수 종가로 계산한 코드 판정. 옛 서버의 판정에는 없다. */
+  rule?: McdRule | null
   options_read?: string
   volume?: McdVolume
   key_levels?: { price: number; type: string; meaning: string }[]
@@ -113,6 +121,8 @@ export interface McdMarket {
 
 export interface McdDashboard {
   judged_at?: string
+  /** AI 해설(옵션·일정·브리핑)을 쓴 시각. 등급만 새로 계산한 날에는 judged_at보다 앞선다. */
+  commentary_at?: string | null
   markets?: McdMarket[]
   circuit_breaker?: Partial<Record<'KR' | 'US', McdBreaker>>
   account?: { drawdown_from_peak_pct?: number; grade_cap_from_drawdown?: string; weekly_grade_cap?: string }
@@ -142,6 +152,8 @@ export interface McdStatus {
 }
 
 export interface McdLatest {
+  /** 등급만 다시 계산하는 'rule' 호출을 아는 서버. 옛 서버에는 없다. */
+  can_rule?: boolean
   latest?: { dashboard?: McdDashboard; briefing?: string } | null
   account?: McdAccount
   options?: Record<string, McdOptionValues>
@@ -150,6 +162,7 @@ export interface McdLatest {
 
 /** 'status' 응답: 가벼운 확인용. latest_at이 저장된 판정 시각과 다를 때만 'latest'를 받는다. */
 export interface McdStatusResponse {
+  can_rule?: boolean
   status?: McdStatus
   latest_at?: string | null
   account?: McdAccount

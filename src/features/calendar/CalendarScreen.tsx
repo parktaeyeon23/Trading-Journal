@@ -11,6 +11,7 @@ import { useMedia } from '../../ui/useMedia'
 import { useRoute } from '../../ui/useRoute'
 import { full, longDate, md, todayKst, toneClass, UNITS } from './calText'
 import { GoalBar } from '../goals/GoalBar'
+import { HoldingsLine } from './HoldingsLine'
 import { DayDetail } from './DayDetail'
 import { EquityChart } from './EquityChart'
 import { MonthGrid } from './MonthGrid'
@@ -218,6 +219,8 @@ export function CalendarScreen() {
       </details>
 
       <StoryHead headline={story.headline} detail={story.detail} total={summary.total === 0 && summary.missing > 0 ? null : summary.total} unit={unit} exact={unit === 'KRW' && summary.total !== 0 ? full(summary.total, unit) : undefined} />
+
+      <HoldingsLine unit={unit} market={market} ctx={model.ctx} />
 
       <button
         type="button"

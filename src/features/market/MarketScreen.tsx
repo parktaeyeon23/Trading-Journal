@@ -41,6 +41,7 @@ export function MarketScreen() {
   const [msg, setMsg] = useState<Msg>(() => (readMcdConfig().token && !readCachedLatest() ? { text: '불러오는 중…' } : null))
   const [busy, setBusy] = useState(false)
   const [running, setRunning] = useState(false)
+  const [canRule, setCanRule] = useState(false)
   const [ticker, setTicker] = useState<Ticker>('SPY')
   const [read, setRead] = useState<{ seq: number; values: McdOptionValues } | null>(null)
   const alive = useRef(true)
@@ -95,6 +96,7 @@ export function MarketScreen() {
   const sync = useCallback(async () => {
     const r = await mcdCall<McdStatusResponse>('status')
     if (!alive.current) return
+    setCanRule(!!r.can_rule)
     applyShared(r.account, r.options)
     if (needsLatest(cachedAt.current, r.latest_at)) {
       const j = await mcdCall<McdLatest>('latest')
@@ -151,6 +153,21 @@ export function MarketScreen() {
       setRunning(true)
     } catch (e) {
       setMsg({ text: (e as Error).message, bad: true })
+    }
+  }
+
+  /** 지수 종가로 등급만 다시 계산한다 (AI를 쓰지 않아 몇 초면 끝난다). */
+  async function runRule() {
+    setBusy(true)
+    setMsg({ text: '지수 종가로 등급을 계산하는 중…' })
+    try {
+      const j = await mcdCall<McdLatest & { result?: { updated?: boolean; reason?: string } }>('rule')
+      applyLatest(j)
+      setMsg({ text: j.result?.updated ? '새 종가로 등급을 계산했습니다.' : `바뀐 것이 없습니다 (${j.result?.reason ?? '새 종가 없음'}).` })
+    } catch (e) {
+      setMsg({ text: (e as Error).message, bad: true })
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -237,9 +254,16 @@ export function MarketScreen() {
           <h1 className="page-title">마켓 컨디션</h1>
           <p className="help num">{dash?.judged_at ? `${shortStamp(dash.judged_at)} 판정` : '판정 기록 없음'}</p>
         </div>
-        <button type="button" className="btn btn-primary push-right" disabled={!hasToken || running} onClick={() => void run()}>
-          {running ? '판정 중…' : '지금 판정'}
-        </button>
+        <div className="row tight push-right">
+          {canRule && (
+            <button type="button" className="btn btn-secondary" disabled={!hasToken || running || busy} onClick={() => void runRule()}>
+              등급만 갱신
+            </button>
+          )}
+          <button type="button" className="btn btn-primary" disabled={!hasToken || running} onClick={() => void run()}>
+            {running ? '판정 중…' : '지금 판정'}
+          </button>
+        </div>
       </div>
 
       <div className="seg" role="tablist" aria-label="마켓 화면">

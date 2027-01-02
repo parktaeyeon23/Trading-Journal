@@ -13,7 +13,7 @@ ALPHA JOURNAL의 데이터 API. 데이터는 새 스프레드시트 "ALPHA JOURN
 | `Sheets.js` | 헤더 이름 기반 시트 읽기·쓰기 |
 | `Api.js` | `doPost` 웹앱 API, secret 인증, LockService |
 | `Setup.js` | `setupSheets()` 초기 설정(멱등), `backupSpreadsheet()` |
-| `Quote.js` | `getQuote` — Yahoo 일봉 시세 조회(소스 의존은 `fetchDailyBars_` 하나), MarketCache에 캐시. `installMarketTrigger()` 지수·환율 매일 갱신 |
+| `Quote.js` | `getQuote` — Yahoo 일봉 시세 조회(소스 의존은 `fetchDailyBars_` 하나), MarketCache에 캐시. `installMarketTrigger()` 지수·환율과 보유 종목 종가 매일 갱신 |
 | `Charts.js` | `uploadImage` — 차트 이미지를 Drive `ALPHA JOURNAL/charts/연/월`에 저장(링크 공개 보기), 삭제된 차트 파일 휴지통 이동 |
 | `Backup.js` | `installBackupTrigger()` 매일 03시 자동 백업 예약, `backupDaily()` 백업 + 오래된 사본 정리 |
 | `Tests.js` | 에디터에서 돌리는 `testApi_all()` — 임시 시트로만 실행 |
@@ -32,7 +32,7 @@ ALPHA JOURNAL의 데이터 API. 데이터는 새 스프레드시트 "ALPHA JOURN
 5. `installBackupTrigger` 실행 → 매일 새벽 3시 무렵 "ALPHA JOURNAL/backup" 폴더에 DB 사본이 생긴다.
    - 최근 30일 사본은 모두, 그보다 오래된 달은 그 달의 마지막 사본 하나만 남기고 휴지통으로 옮긴다 (영구 삭제는 하지 않음).
    - 다시 실행해도 트리거는 하나만 유지된다. 왼쪽 시계 아이콘(트리거)에서 확인할 수 있다.
-6. `installMarketTrigger` 실행 → 지수(KOSPI·KOSDAQ·S&P 500·NASDAQ)와 USD/KRW 환율 1년치를 지금 채우고, 매일 아침 7시 30분 무렵 다시 갱신한다. 캘린더의 원화 환산과 날짜별 지수 등락이 이 값을 쓴다. 다시 실행해도 트리거는 하나.
+6. `installMarketTrigger` 실행 → 지수(KOSPI·KOSDAQ·S&P 500·NASDAQ)와 USD/KRW 환율 1년치를 지금 채우고, 매일 아침 7시 30분 무렵 보유 종목 종가와 함께 다시 갱신한다. 한국 보유 종목은 오후 4시 15분 무렵 한 번 더 받는다. 캘린더의 원화 환산, 날짜별 지수 등락, 평가손익이 이 값을 쓴다. 다시 실행해도 트리거는 종류마다 하나.
 7. 배포 → 새 배포 → 유형 "웹 앱"
    - 다음 사용자 인증 정보로 실행: **나**
    - 액세스 권한: **모든 사용자** (앱이 로그인 없이 호출하므로 필요. 대신 모든 요청은 API_SECRET으로 막는다)

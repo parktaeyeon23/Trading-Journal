@@ -5,7 +5,7 @@ import type { LocalRepo } from '../../data/repo'
 import { cachedRead } from '../../data/readCache'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import type { Tag } from '../../data/types'
-import { FX_SYMBOL } from '../calendar/useCalendarData'
+import { FX_SYMBOL } from '../../data/queries'
 
 export interface WeekNumbers extends WeeklyStats {
   mistakeNames: { name: string; count: number }[]

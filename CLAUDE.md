@@ -43,7 +43,7 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 
 ## 불변 규칙
 
-- 화면은 `src/data/repo.ts`의 `LocalRepo`(Zustand `useData`로 얻음)로만 읽고 쓴다. 데이터 네트워크는 `SyncEngine`만 쓴다. 예외: 실시간 시세는 `useData().getQuote` (실패하면 동기화된 MarketCache로 대체). 예외 2: 마켓 탭(`#/market`)은 별도 마켓 컨디션 GAS를 `src/data/marketCondition.ts`의 `mcdCall`로만 부른다. 마켓 판정·계좌 입력은 그 서버에 있고 저널 시트·IndexedDB에 저장하지 않는다. 접속 정보는 localStorage `mcd.cfg`(이 기기). 마지막 판정은 `mcd.latest`에 저장해 먼저 보여주고, MCD `status`의 `latest_at`이 저장된 `judged_at`과 다를 때만 `latest`를 받는다 (`needsLatest`). 판정 실행은 '지금 판정'으로만 (MCD 서버 자동 예약 없음).
+- 화면은 `src/data/repo.ts`의 `LocalRepo`(Zustand `useData`로 얻음)로만 읽고 쓴다. 데이터 네트워크는 `SyncEngine`만 쓴다. 예외: 실시간 시세는 `useData().getQuote` (실패하면 동기화된 MarketCache로 대체). 예외 2: 마켓 탭(`#/market`)은 별도 마켓 컨디션 GAS를 `src/data/marketCondition.ts`의 `mcdCall`로만 부른다. 마켓 판정·계좌 입력은 그 서버에 있고 저널 시트·IndexedDB에 저장하지 않는다. 접속 정보는 localStorage `mcd.cfg`(이 기기). 마지막 판정은 `mcd.latest`에 저장해 먼저 보여주고, MCD `status`의 `latest_at`이 저장된 `judged_at`과 다를 때만 `latest`를 받는다 (`needsLatest`). AI 판정은 '지금 판정'으로만 한다 (토큰 절약, AI 자동 예약 없음). 등급만 새 종가로 다시 계산하는 코드 판정도 '등급만 갱신'(`rule`)을 누를 때만 한다 (예약하지 않음, 사용자 결정 2027-01-02).
   - 앱 설정값(계좌 규모, 기본 RPT, 상한 등)은 Settings 엔티티, `src/data/settings.ts`로 읽고 쓴다.
   - 계좌 규모는 `src/data/accounts.ts`로만 바꾼다: 지금 값은 Settings `account_size_<시장>`, 바뀐 날짜 목록은 `account_history_<시장>`. 목록이 없으면 계획의 `calc_snapshot`에서 읽는다. %·최대 낙폭 %는 항상 그 날짜의 규모(`accountAt`, `src/core/account.ts`)로 나누고 지금 규모로 나누지 않는다.
   - 포지션을 바꾸는 쓰기(계획·체결·손절 이동·복기)는 `src/data/trades.ts` 함수로만 한다. 예외: 무상증자·분할 환산은 `src/data/splits.ts`. 상태(planned/open/review_pending/done)는 체결과 복기에서 자동으로 정해진다.
@@ -73,12 +73,17 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 - 주식 수 환산(무상증자·분할·병합): 계산은 `src/core/split.ts`, 쓰기는 `applySplit`·`undoSplit`. 권리락일(시장 날짜) 전 체결·계획·손절만 바꾸고 체결 금액(가격×수량)·수수료·`risk_amount`는 그대로 둔다. 바꾸기 전 값은 Settings `split_log`에 남기고, 환산 뒤 고친 것이 있으면 되돌리기를 거부한다.
   - 진입가가 그날 일봉 범위를 크게 벗어나면(`sameShareUnits`) 주식 수가 다른 봉으로 보고 MFE/MAE에 쓰지 않고 다시 받는다.
 - 첫 익절 기준(3R, 1/3)과 계획 수량 초과 계산은 `src/core/target.ts`. 둘 다 안내만 하고 기록을 막지 않는다.
+- 평가손익(보유 종목): 계산은 `src/core/holdings.ts`, 읽기·시세 받기는 `src/data/holdings.ts`. 저장하지 않고 MarketCache의 마지막 일봉으로 계산한다. 실현 손익 합계·목표·한도·분석에 섞지 않는다.
+  - 봉은 그 거래일 마감(KR 15:50, US 16:20 현지) 뒤에 저장된 것만 "종가"다. 그 전 것은 "장중"과 받은 시각으로 적는다.
+  - 진입일 봉이 `sameShareUnits`에 어긋나면 금액을 보여주지 않는다. 시세는 서버 예약(`refreshMarketSeries`·`refreshKrClose`)이 먼저 받고, 앱은 빠진 종가만 세션마다 한 번 묻는다 (`needsQuote`).
 - 매수 직전 체크리스트: 계산은 `src/core/buyChecks.ts`, 항목·이관은 `src/data/setups.ts`. 항목은 Rules 행이고, 매수 직전·필수·순서는 Settings `rule_meta`(기본값은 코드, `readRuleMeta`로만 읽는다). 답은 계획의 `pre_condition.buy_check`에 `saveBuyCheck`로 저장하고 `at`은 첫 매수를 저장할 때 찍는다 (`at`이 없으면 복기·분석에 쓰지 않는다). 빠진 필수 항목은 경고만 한다. 가점은 복기 체크리스트와 등급에 넣지 않는다.
   - 계정 전체에 한 번만 하는 이관(`upgradeSetups`)은 동기화가 끝난 뒤(`onSynced`)에 돈다. 덜 받은 기기가 옛 행으로 새 행을 덮지 않게 하기 위해서다.
 - 셋업 등급: 계산은 `src/core/setupGrade.ts`, 기본 항목은 `GRADE_RULES`(`src/data/defaults.ts`). 항목은 Rules 행이고 `rule_meta`의 `grade`가 표시, `must`가 ★다. 전부 A+, 하나 부족 A, 둘 부족 B, 그 아래 C, ★가 빠지면 최고 B. 하나도 체크하지 않으면 등급 없음.
   - 답과 등급은 계획의 `pre_condition.setup_check`에 저장하고 `at`은 첫 매수를 저장할 때 찍는다(`saveEntryChecks`). 그 뒤에는 바꾸지 않는다: 결과를 알고 매긴 등급은 분석을 망친다. `at`이 없거나 셋업이 바뀐 답은 분석에 쓰지 않는다 (`setupCheckFor`).
   - 복기 체크리스트와 실행 등급에 넣지 않는다 (`askedInReview`). 등급으로 수량을 바꾸거나 저장을 막지 않는다. 화면에는 항상 "셋업 A+"처럼 이름을 붙인다.
 - 마켓 컨디션 화면 계산(서킷브레이커 남은 횟수·등급 순서·층 막대)은 `src/core/marketCondition.ts`. 한도 표 `MCD_LIMITS`는 마켓 컨디션 서버 `Core.gs`의 LIMITS와 같아야 한다. 등급 색은 `--grade-*` 토큰(손익 색 쓰지 않기).
+  - 점수와 등급은 서버 코드(`ruleJudge`)가 지수 종가·거래량과 다른 자산(채권·환율·원자재·가상화폐, `assetScore`)으로 정한다. AI는 해설과 한 단계 하향만 한다. 등급은 20거래일 안에 크게 밀릴 위험을 뜻하고 방향 예측이 아니다 (`riskText`의 비율로 말한다). 등급이 높을수록 돌파 매매 성적이 좋다는 근거는 시험에서 나오지 않았다.
+  - 판단 기준은 시장에서 통상 쓰는 기준선으로 정한다 (사용자 결정. 과거 성과로 거르지 않는다). 기준선은 서버 `ASSET_LINES`·`RULE_LINES`에만 두고, 앱은 서버가 보낸 기준 문장을 그대로 보여준다. 기준이나 비중을 바꾸면 과거 비율표 `RULE_ODDS`도 다시 계산한다.
 - 목표·손실 한도는 R 단위, 청산 실현분만 센다 (`src/core/goals.ts`, Settings `goal_monthly_r`·`loss_limit_daily_r`·`loss_limit_weekly_r`). 계산은 App에서 한 번 하고 `RiskContext`로 나눠 쓴다. 한도 도달은 경고만 하고 기록을 막지 않는다.
 - R은 항상 원 손절가 기준. 손절 이동 후에도 바뀌지 않는다.
 - 손익·R·MFE/MAE는 저장하지 않고 체결과 시세 캐시에서 계산한다.

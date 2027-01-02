@@ -11,7 +11,7 @@ import { readRuleMeta } from '../../data/setups'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import type { Market, Rule, Tag } from '../../data/types'
 import { useRepoQuery } from '../../ui/useRepoQuery'
-import { FX_SYMBOL } from '../calendar/useCalendarData'
+import { FX_SYMBOL } from '../../data/queries'
 
 export interface AnalysisBase {
   /** Closed trades only, ready for the metrics. */

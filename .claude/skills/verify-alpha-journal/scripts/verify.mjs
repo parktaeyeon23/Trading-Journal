@@ -82,10 +82,14 @@ async function fill(t, side, { price, qty, fee, prefill, when }) {
  *   12/15 08:00–09:25 pre-market 30.0–30.2
  *   12/15 09:30 up 0.1 a bar from 31.0–31.1 (31.5–31.6 at 09:55), from 10:30 back down (31.5–31.6 at 11:00),
  *         11:30–14:25 flat 31.0–31.2, 14:30–15:55 30.6–30.8
- * It has no daily bars. Pictures it is sent are saved with the evidence and answered as stored.
+ * It has no daily chart bars. Pictures it is sent are saved with the evidence and answered as stored.
+ * opts.daily = { 'KR:654321': [[date, low, high, close, savedAt?]] }: getQuote puts them in the cache and
+ * the next pull hands them out, like the real server. state.quotes lists what was asked.
  */
 async function fakeServer(t, opts = {}) {
-  const state = { extended: opts.extended ?? true, bars: [], pictures: 0 }
+  const state = { extended: opts.extended ?? true, bars: [], pictures: 0, quotes: [], cache: {} }
+  const cached = (symbol) => (opts.daily?.[symbol] ?? []).map(([date, low, high, close, at = `${date}T23:00:00.000Z`]) => ({ id: `${symbol}|${date}`, symbol, date, open: close, low, high, close, created_at: at, updated_at: at, synced_at: at, deleted: false, schema_version: 1 }))
+  for (const s of opts.ready ?? []) state.cache[s] = cached(s)
   const day = (date, from, list) => list.map(([low, high], i) => ({ t: Date.parse(`${date}T${from}:00-05:00`) / 1000 + i * 300, date, open: low, high, low, close: high, volume: 1000 }))
   const r2 = (n) => Math.round(n * 100) / 100
   const up = (i) => [r2(31 + 0.1 * i), r2(31.1 + 0.1 * i)]
@@ -99,7 +103,15 @@ async function fakeServer(t, opts = {}) {
     const q = JSON.parse(route.request().postData())
     const say = (o) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(o) })
     const serverTime = new Date(NOW).toISOString()
-    if (q.action === 'pullAll') return say({ ok: true, serverTime, data: {} })
+    if (q.action === 'pullAll') return say({ ok: true, serverTime, data: { MarketCache: Object.values(state.cache).flat() } })
+    if (q.action === 'getQuote' && opts.daily) {
+      const symbol = `${q.market}:${q.symbol}`
+      state.quotes.push(symbol)
+      const rows = cached(symbol)
+      if (!rows.length) return say({ ok: false, error: { code: 'quote_not_found', message: '시세를 찾지 못했습니다' } })
+      state.cache[symbol] = rows
+      return say({ ok: true, symbol: q.symbol, cacheSymbol: symbol, name: null, currency: null, price: rows.at(-1).close, asOf: rows.at(-1).date, bars: rows.map(({ date, open, high, low, close }) => ({ date, open, high, low, close })) })
+    }
     if (q.action === 'batch') return say({ ok: true, serverTime, results: q.ops.map((o) => ({ op: 'upsert', entity: o.entity, inserted: o.rows.length, updated: 0, unchanged: 0, conflicts: [], rejected: [] })) })
     if (q.action === 'getChartBars') {
       if (q.interval === '1d') return say({ ok: false, error: { code: 'quote_not_found', message: '일봉 없음' } })
@@ -724,6 +736,139 @@ const JOURNEYS = {
       await btn(page.getByRole('group', { name: '보기' }), v).click()
       t.eq(`${v} 보기 표시`, await page.locator(sel).isVisible(), true)
     }
+  },
+
+  async holdings(t) {
+    const { page } = t
+    // 12/16 12:00 KST: Seoul is trading, New York closed on 12/15. 654321's newest bar was saved at 11:30 today.
+    const server = await fakeServer(t, {
+      ready: ['IDX:USDKRW'],
+      daily: {
+        'IDX:USDKRW': [['2026-12-15', 1390, 1410, 1400]],
+        'KR:654321': [['2026-12-10', 9800, 10200, 10100], ['2026-12-15', 11800, 12100, 12000], ['2026-12-16', 12000, 12400, 12300, '2026-12-16T02:30:00.000Z']],
+        'US:HOLD': [['2026-12-11', 99, 102, 101], ['2026-12-15', 108, 111, 110]],
+        'KR:777777': [['2026-12-10', 9900, 10300, 10000], ['2026-12-15', 9900, 10300, 10100]],
+      },
+    })
+    const buy = async (ticker, market, entry, stop, qty, when, fee) => {
+      const s = await newPlan(t, { ticker, market, entry, stop, qty })
+      await btn(s, '계획 만들기').click()
+      await fill(t, '매수', { price: entry, qty, when, fee })
+      await page.getByRole('dialog').waitFor({ state: 'hidden' })
+    }
+    await buy('654321', 'KR', 10000, 9000, 10, '2026-12-10T09:30', 100)
+    // (12,300 − 10,000) × 10 − 100 = 22,900 = 22.9% of 100,000; 1R = 10,000
+    await page.goto(t.url('#/trades'))
+    const total = page.locator('.holdings-total')
+    await page.clock.runFor(61_000)
+    await t.sees('한국 1종목 평가손익', total, '+₩22,900')
+    await t.sees('장중 가격은 저장 시각과 함께', total, '12/16 11:30 장중')
+    await buy('HOLD', 'US', 100, 95, 4, '2026-12-11T23:40')
+    await buy('777777', 'KR', 30000, 27000, 3, '2026-12-10T09:30')
+    await page.goto(t.url('#/trades'))
+    await page.clock.runFor(61_000)
+    // US (110 − 100) × 4 = $40 = ₩56,000 → ₩78,900; R = 2.29 + 40/20 = 4.29
+    await t.sees('원화 합계', total, '+₩78,900')
+    await t.sees('R 합계', total, '+4.3R')
+    await t.sees('시장별 금액', total, 'KR +₩22,900 · US +$40.00')
+    await t.sees('환산 안 된 종목은 합계에서 뺌', total, '1종목 제외')
+    const row = (name) => page.locator('.trade-row', { hasText: name })
+    await t.sees('US 행 금액', row('HOLD'), '+$40.00')
+    await t.sees('US 행 현재가', row('HOLD'), '$110.00 (+10.00%)')
+    await t.sees('US 행 R', row('HOLD'), '+2.0R')
+    await t.sees('손절 도달 시 결과', row('HOLD'), '95 (−1.0R)')
+    await t.sees('주식 수가 다르면 숫자 대신 안내', row('777777'), '주식 수 환산 필요')
+    await t.shot('list')
+    const asked = server.quotes.length
+    t.eq('종목마다 한 번만 물음', [...server.quotes].sort().join(' '), 'KR:654321 KR:777777 US:HOLD')
+    await page.reload()
+    await t.sees('새로고침 뒤에도 표시', total, '+₩78,900')
+    await page.clock.runFor(61_000)
+    t.eq('받은 종가가 있으면 다시 묻지 않음', server.quotes.length, asked)
+    await btn(total, '시세 갱신').click()
+    await t.until('누르면 모두 다시 받음', async () => server.quotes.length === asked + 3)
+    await row('HOLD').click()
+    const head = page.locator('.trade-head')
+    await t.sees('상세 평가손익', head, '+$40.00')
+    await t.sees('상세 기준일', head, '12/15 종가')
+    await t.shot('detail')
+    await page.goto(t.url('#/calendar'))
+    const line = page.locator('.holdings-line')
+    await t.sees('캘린더 한 줄', line, '보유 3종목 평가손익')
+    await t.sees('캘린더 금액', line, '+₩78,900')
+    await btn(page.getByRole('group', { name: '단위' }), 'R').click()
+    await t.sees('단위를 따라감', line, '+4.29R') // the calendar writes R with two decimals
+    await btn(page.getByRole('group', { name: '시장' }), 'US').click()
+    await t.sees('시장 필터를 따라감', line, '보유 1종목')
+    t.eq('실현 손익에는 섞이지 않음', /2\.0|4\.3/.test(await page.locator('.story-total').innerText()), false)
+    await t.shot('calendar')
+    await phone(t, 'calendar')
+    await page.goto(t.url('#/trades'))
+    await phone(t, 'list')
+  },
+
+  async market(t) {
+    const { page } = t
+    // Made-up verdicts in the shape the market server answers. First an old one (AI scores), then the coded one.
+    const cb = (session, g, risk, max) => ({ session, base_grade: g, risk_per_trade_pct: risk, max_new_trades: max, daily_stop_count: { limit: 1 }, daily_loss_pct: { limit: 0.5 }, weekly_loss_pct: { limit: 1.5 } })
+    const assets = [
+      { name: '채권', score: 0.4, state: '보통', items: [{ name: '10년물 금리 수준', state: '주의', value: '5.06%', line: '4.5% 아래 우호, 5% 이상 주의' }, { name: '하이일드 스프레드', state: '우호', value: '3.56%p', line: '4%p 아래 우호, 4~8 주의, 8 이상 위험' }, { name: '채권 변동성(MOVE)', state: '보통', value: '89', line: '80 아래 우호, 80~120 보통, 120 이상 위험' }] },
+      { name: '환율', score: -1, state: '주의', items: [{ name: '달러인덱스', state: '주의', value: '107.0 (200일선 위, 한 달 +2.5%)', line: '200일선 위(강달러)면 주의, 한 달 상승이 평소 폭의 2배를 넘으면 위험' }] },
+      { name: '유가·원자재', score: 1, state: '우호', items: [{ name: '브렌트유', state: '우호', value: '$87.0 (한 달 −9.0%, 1년 +41%)', line: '100달러 이상 주의, 한 달 ±30%나 1년 2배면 위험' }] },
+      { name: '가상화폐', score: -1.5, state: '위험', items: [{ name: '비트코인 추세', state: '위험', value: '$48,000 (200일선 아래, 한 달 −21.0%)', line: '200일선 위 우호, 아래 주의, 아래에서 한 달 20% 이상 떨어지면 위험' }] },
+    ]
+    const rule = (grade, odds, base, power, more = {}) => ({ asof: '2026-12-15', grade, since: '2026-12-01', next_up: '총점 0.5 이상이 이틀 연속이면 선별', next_down: '총점이 -0.7 아래로 내려가면 바로 관망', odds_pct: odds, base_pct: base, power, assets, ...more })
+    const layers = [
+      { layer: 'L1', score: -0.7, used: true, weight: 30, line: '종가가 200일선 위면 +', evidence: '종가가 200일선 아래', note: 'AI가 쓴 추세 해설' },
+      { layer: 'L2', score: null, used: false, evidence: '50일선 위 52%' },
+      { layer: 'L3', score: 1, used: true, evidence: '20일 변동성 연 15%', note: null },
+      { layer: 'L6', score: -0.1, used: true, weight: 25, line: '네 묶음의 평균', evidence: '채권 보통, 환율 주의', note: null },
+    ]
+    const market = (id, grade, r) => ({ id, grade, total_score: -0.2, headline: `${grade} 12/01부터`, layers, options_read: '감마 플립 위', rule: r, overrides: [], adjustment: null, key_levels: [], divergences: [] })
+    const dash = (judged, markets) => ({ judged_at: judged, commentary_at: '2026-12-14T21:00', markets, circuit_breaker: { KR: cb('KR', '방어', 0.25, 1), US: cb('US', '관망', 0, 0) }, trade_rules: { allowed_setups: [], forbidden: [] }, events: [] })
+    const old = dash('2026-12-14T21:00', [{ ...market('KOSPI', '선별', undefined), layers: [{ layer: 'L1', score: 1, evidence: '옛 판정', confidence: '중' }] }])
+    const fresh = dash('2026-12-16T07:10', [market('SPX', '관망', rule('관망', 27, 14, '높음')), market('KOSPI', '방어', rule('방어', 19, 20, '보통')), market('KOSDAQ', '방어', rule('방어', 32, 34, '낮음'))])
+    let latest = old
+    const calls = []
+    await page.route('https://script.google.com/macros/s/MARKET/exec', async (route) => {
+      const q = JSON.parse(route.request().postData())
+      calls.push(q.action)
+      const can_rule = latest === fresh
+      const all = { ok: true, can_rule, latest: { dashboard: latest, briefing: '브리핑' }, status: { state: 'done' }, account: {}, options: {} }
+      const body = q.action === 'status' ? { ok: true, can_rule, status: { state: 'done' }, latest_at: latest.judged_at, account: {}, options: {} } : q.action === 'rule' ? { ...all, result: { updated: false, reason: '새 종가 없음' } } : all
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    await page.goto(t.url('#/calendar'))
+    await page.evaluate(() => localStorage.setItem('mcd.cfg', JSON.stringify({ url: 'https://script.google.com/macros/s/MARKET/exec', token: 'x' })))
+    await page.goto(t.url('#/market'))
+    await page.reload()
+    const mkt = (name) => page.locator('.mcd-mkt', { hasText: name })
+    await t.sees('옛 서버 판정도 그대로 보임', mkt('코스피'), '선별')
+    t.eq('옛 서버에는 등급만 갱신 단추 없음', await btn(page, '등급만 갱신').count(), 0)
+    t.eq('옛 서버에는 다른 자산 칸 없음', await page.locator('.mcd-assets').count(), 0)
+    latest = fresh
+    await page.reload()
+    await t.sees('새 판정을 받아 옴', mkt('S&P 500'), '관망')
+    await t.sees('해설이 오래됐음을 알림', page.locator('.mcd'), '12/14 21:00 판정 때 쓴 것')
+    await mkt('S&P 500').getByRole('button').click()
+    await t.sees('과거 비율', mkt('S&P 500'), '관망이던 날의 27%가 20거래일 안에 5% 넘게 빠졌습니다 (평소 14%)')
+    await t.sees('다음 등급 조건', mkt('S&P 500'), '이틀 연속이면 선별')
+    await t.sees('AI 해설은 따로', mkt('S&P 500'), 'AI가 쓴 추세 해설')
+    await t.sees('점수에 안 쓰는 층', mkt('S&P 500'), '참고 (점수에 넣지 않음)')
+    t.eq('막대는 점수 층만', await mkt('S&P 500').locator('.mcd-bar').count(), 3)
+    await t.sees('층마다 비중과 기준', mkt('S&P 500'), '기준 (비중 25%) 네 묶음의 평균')
+    const panel = page.getByRole('region', { name: '다른 자산' })
+    await t.sees('다른 자산 요약', panel, '위험 1 · 주의 2')
+    await t.sees('채권 값', panel, '5.06%')
+    await t.sees('채권 기준선', panel, '5% 이상 주의')
+    await t.sees('가상화폐', panel, '한 달 20% 이상 떨어지면 위험')
+    await mkt('코스닥').getByRole('button').click()
+    await t.sees('구분력이 낮은 시장 안내', mkt('코스닥'), '참고만 하세요')
+    await t.shot('verdict')
+    await btn(page, '등급만 갱신').click()
+    await t.sees('새 종가가 없으면 그렇게 말함', page.getByRole('status'), '바뀐 것이 없습니다 (새 종가 없음)')
+    t.eq('AI 판정은 부르지 않음', calls.includes('run'), false)
+    await phone(t, 'verdict')
   },
 
   async analysis(t) {

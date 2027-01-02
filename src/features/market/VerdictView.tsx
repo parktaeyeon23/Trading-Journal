@@ -3,14 +3,20 @@ import {
   MCD_GRADES,
   MCD_LAYER_NAMES,
   MCD_MARKET_NAMES,
+  assetAlerts,
   breakerState,
   gradeRank,
   layerBar,
   marketOrder,
   marketSession,
   optionAge,
+  riskText,
+  shortStamp,
+  staleCommentary,
+  type McdAssetGroup,
   type McdGrade,
   type McdSession,
+  type McdState,
 } from '../../core/marketCondition'
 import type { McdAccount, McdDashboard, McdMarket, McdOptionValues, McdVolume } from '../../data/marketCondition'
 import { MiniMarkdown } from './MiniMarkdown'
@@ -21,6 +27,8 @@ const GRADE_VAR: Record<McdGrade, string> = {
   방어: 'var(--grade-defend)',
   관망: 'var(--grade-wait)',
 }
+/** 코드가 점수를 매기는 범위만 이름으로 쓴다 (옵션·수급은 해설로만 붙는다). */
+const RULE_LAYER_NAMES: Record<string, string> = { L3: '변동성', L4: '거래량', L6: '다른 자산' }
 const gradeStyle = (g: string): CSSProperties => ({ ['--gc' as string]: GRADE_VAR[g as McdGrade] ?? 'var(--grade-wait)' })
 
 const fmt = (v: unknown, d = 2) => {
@@ -42,6 +50,8 @@ interface Props {
 
 export function VerdictView({ dash, briefing, session, account, options, onSession, onQuick, busy }: Props) {
   const acct = account?.[session === 'KR' ? 'kr' : 'us'] ?? {}
+  const stale = staleCommentary(dash)
+  const assets = dash.markets?.find((m) => marketSession(m.id) === session && m.rule?.assets?.length)?.rule?.assets
   return (
     <div className="stack">
       <div className="seg" role="group" aria-label="세션">
@@ -76,6 +86,14 @@ export function VerdictView({ dash, briefing, session, account, options, onSessi
             ))}
         </div>
       </section>
+
+      {assets && <AssetPanel groups={assets} />}
+
+      {stale && (
+        <p className="help">
+          등급과 점수는 <span className="num">{shortStamp(dash.judged_at)}</span>에 새 종가로 다시 계산했습니다. 아래 해설과 일정은 <span className="num">{shortStamp(stale)}</span> 판정 때 쓴 것입니다.
+        </p>
+      )}
 
       <section className="card stack-tight" aria-labelledby="mcd-rules">
         <h2 id="mcd-rules" className="section-title">
@@ -188,6 +206,7 @@ function VerdictCard({ dash, session, acct }: { dash: McdDashboard; session: Mcd
         {markets.map((m) => `${MCD_MARKET_NAMES[m.id] ?? m.id} ${m.grade}`).join(', ')}
         {caps.length ? `. ${caps.join('. ')}` : ''}. 손실 한도 당일 {cb.daily_loss_pct.limit}%, 주간 {cb.weekly_loss_pct.limit}%.
       </p>
+      {markets.some((m) => m.rule) && <p className="help">등급은 지수가 크게 밀릴 위험을 나타냅니다. 오를지 내릴지의 예측이 아닙니다.</p>}
     </section>
   )
 }
@@ -207,19 +226,37 @@ function MarketRow({ m }: { m: McdMarket }) {
       </button>
       {open && (
         <div className="mcd-mkt-body" id={id}>
-          {(m.layers ?? []).map((l) => {
+          {m.rule && <RuleBox m={m} />}
+          {[...(m.layers ?? [])].sort((a, b) => Number(a.score === null) - Number(b.score === null)).map((l) => {
+            const name = (m.rule && RULE_LAYER_NAMES[l.layer]) || MCD_LAYER_NAMES[l.layer] || ''
+            if (l.score === null)
+              return (
+                <div className="mcd-layer mcd-layer-note" key={l.layer}>
+                  <span className="faint">{l.layer}</span>
+                  <span className="help">참고 (점수에 넣지 않음)</span>
+                  <div className="mcd-ev">
+                    <strong>{name}</strong> {l.evidence}
+                  </div>
+                </div>
+              )
             const b = layerBar(l.score)
             const pos: CSSProperties = b.side === 'neg' ? { right: '50%', width: `${b.widthPct}%` } : { left: '50%', width: `${b.widthPct}%` }
             return (
               <div className="mcd-layer" key={l.layer}>
                 <span className="faint">{l.layer}</span>
-                <div className="mcd-bar" role="img" aria-label={`${MCD_LAYER_NAMES[l.layer] ?? l.layer} 점수 ${b.score}`}>
+                <div className="mcd-bar" role="img" aria-label={`${name || l.layer} 점수 ${b.score}`}>
                   <i className={b.side} style={pos} />
                 </div>
                 <span className="num">{signed(b.score, 1)}</span>
                 <div className="mcd-ev">
-                  <strong>{MCD_LAYER_NAMES[l.layer] ?? ''}</strong> {l.evidence}
-                  {l.confidence ? ` (확신도 ${l.confidence})` : ''}
+                  <strong>{name}</strong> {l.evidence}
+                  {l.confidence && !m.rule ? ` (확신도 ${l.confidence})` : ''}
+                  {l.line && (
+                    <p className="mcd-line">
+                      기준 (비중 {l.weight}%) {l.line}
+                    </p>
+                  )}
+                  {l.note && <p className="mcd-note">{l.note}</p>}
                 </div>
               </div>
             )
@@ -272,6 +309,59 @@ function MarketRow({ m }: { m: McdMarket }) {
     </div>
   )
 }
+
+const STATE_CHIP: Record<McdState, string> = { 우호: 'chip-good', 보통: '', 주의: 'chip-warn', 위험: 'chip-bad' }
+
+/** 채권·환율·유가와 원자재·가상화폐: 항목마다 지금 값, 상태, 기준선. */
+function AssetPanel({ groups }: { groups: McdAssetGroup[] }) {
+  const alerts = assetAlerts(groups)
+  return (
+    <section aria-labelledby="mcd-assets">
+      <h2 id="mcd-assets" className="section-title mcd-h">
+        다른 자산 {alerts && <small className="faint">{alerts}</small>}
+      </h2>
+      <div className="card mcd-assets">
+        {groups.map((g) => (
+          <div key={g.name} className="mcd-asset-group">
+            <h3>
+              {g.name}
+              <span className={`chip ${STATE_CHIP[g.state] ?? ''}`}>{g.state}</span>
+              <span className="num faint">{signed(g.score, 1)}</span>
+            </h3>
+            <ul>
+              {g.items.map((x) => (
+                <li key={x.name}>
+                  <span className={`chip ${STATE_CHIP[x.state] ?? ''}`}>{x.state}</span>
+                  <div>
+                    <b>{x.name}</b> <span>{x.value}</span>
+                    <p className="mcd-line">{x.line}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** 코드 판정: 과거 비율, 기준 종가, 다음 등급 조건. */
+function RuleBox({ m }: { m: McdMarket }) {
+  const r = m.rule!
+  const text = riskText(r)
+  return (
+    <div className="mcd-rule">
+      {text && <p>{text}</p>}
+      <p className="help">
+        <span className="num">{shortDay(r.asof)}</span> 종가 기준{r.since ? <>, {r.grade} 등급은 <span className="num">{shortDay(r.since)}</span>부터</> : ''}.
+        {r.next_up ? ` ${r.next_up}.` : ''}
+        {r.next_down ? ` ${r.next_down}.` : ''}
+      </p>
+    </div>
+  )
+}
+const shortDay = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 
 type Tone = 'good' | 'bad' | 'info' | 'warn' | null
 

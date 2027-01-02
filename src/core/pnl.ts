@@ -45,6 +45,8 @@ export interface PositionPnl {
   /** Sum of exits' net — entry fees count only for the shares already closed. */
   realizedNet: number
   feesTotal: number
+  /** Entry fee/tax the open shares still carry (the closed shares' part is in realizedNet). */
+  openFees: number
   exits: ExitPnl[]
   /** An exit sold more than was held; the excess was ignored. */
   oversold: boolean
@@ -117,6 +119,7 @@ export function positionPnl(direction: Direction, fills: PnlFill[]): PositionPnl
     realizedGross: exits.reduce((s, e) => s + e.gross, 0),
     realizedNet: exits.reduce((s, e) => s + e.net, 0),
     feesTotal,
+    openFees,
     exits,
     oversold,
   }

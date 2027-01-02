@@ -112,7 +112,40 @@ describe('index and FX series', () => {
 
     gas.call('installMarketTrigger')
     gas.call('installMarketTrigger')
-    expect(gas.triggers).toEqual([{ handler: 'refreshMarketSeries', hour: 7, minute: 30 }])
+    expect(gas.triggers).toEqual([
+      { handler: 'refreshMarketSeries', hour: 7, minute: 30 },
+      { handler: 'refreshKrClose', hour: 16, minute: 15 },
+    ])
+  })
+})
+
+describe('open positions', () => {
+  const position = (id: string, ticker: string, market: string, status: string, deleted = false) => ({
+    id, ticker, market, status, deleted, direction: 'long', no_plan: false, schema_version: 1, created_at: '2026-10-01T00:00:00.000Z', updated_at: '2026-10-01T00:00:00.000Z',
+  })
+  beforeEach(() => {
+    api({
+      action: 'batch',
+      ops: [{ op: 'upsert', entity: 'Positions', rows: [
+        position('p1', 'crdo', 'US', 'open'), position('p2', 'CRDO', 'US', 'open'), position('p3', '042700', 'KR', 'open'),
+        position('p4', 'DONE', 'US', 'done'), position('p5', 'PLAN', 'US', 'planned'), position('p6', 'GONE', 'US', 'open'), position('p7', 'TRASH', 'US', 'open', true),
+      ] }],
+    })
+    gas.http.routes.set(YAHOO + 'CRDO', chart('CRDO', -14400, [['2026-10-06', 72, 74, 71, 73]]))
+    gas.http.routes.set(YAHOO + '042700.KS', chart('042700.KS', 32400, [['2026-10-07', 1, 2, 1, 2]]))
+  })
+
+  it('refreshes each open symbol once and keeps going past a failing one', () => {
+    const r = gas.call('refreshHoldings')
+    expect(r.done.sort()).toEqual(['KR:042700', 'US:CRDO'])
+    expect(r.failed).toHaveLength(1)
+    expect(r.failed[0]).toMatch(/^US:GONE/)
+    expect(api({ action: 'pullAll' }).data.MarketCache.map((b: { id: string }) => b.id).sort()).toEqual(['KR:042700|2026-10-07', 'US:CRDO|2026-10-06'])
+  })
+
+  it('covers them in the morning run, and only KR after the KR close', () => {
+    expect(gas.call('refreshMarketSeries').holdings.done).toHaveLength(2)
+    expect(gas.call('refreshKrClose')).toEqual({ done: ['KR:042700'], failed: [] })
   })
 })
 

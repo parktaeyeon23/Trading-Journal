@@ -5,6 +5,7 @@ import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trad
 import { Gallery } from '../chartbook/Gallery'
 import { postChartDays } from '../chartbook/postChart'
 import { todayKst } from '../calendar/calText'
+import type { Holding } from '../../data/holdings'
 import type { PositionStatus } from '../../data/types'
 import { GradeBadge, PnlText, SetupGradeChip } from '../../ui/TradeBits'
 import { hrefFor } from '../../ui/routes'
@@ -18,6 +19,9 @@ import { FillSheet } from './FillSheet'
 import { PlanSheet } from './PlanSheet'
 import { TradeDetail } from './TradeDetail'
 import { stopOutR } from './stopOut'
+import { HoldingsTotal } from './HoldingsTotal'
+import { noValueText, priceNow } from './holdingsText'
+import { useHoldings } from './useHoldings'
 
 const SECTIONS: { status: PositionStatus; title: string; empty?: string }[] = [
   { status: 'review_pending', title: '복기 대기' },
@@ -45,6 +49,7 @@ export function TradesScreen() {
 
 function TradeList() {
   const trades = useRepoQuery((r) => loadAllTrades(r), [], { on: TRADE_ENTITIES })
+  const holdings = useHoldings()
   const [sheet, setSheet] = useState<null | 'plan' | 'fill' | 'delete'>(null)
   const [doneShown, setDoneShown] = useState(DONE_PAGE)
   const [view, setViewState] = useState<View>(savedView)
@@ -134,6 +139,7 @@ function TradeList() {
                   </button>
                 )}
               </div>
+              {status === 'open' && holdings && <HoldingsTotal holdings={holdings} />}
               {wide ? (
                 <div className="trade-table" role="table" aria-labelledby={`sec-${status}`}>
                   <div className="trade-row trade-row-head" role="row">
@@ -144,13 +150,13 @@ function TradeList() {
                     ))}
                   </div>
                   {shown.map((t) => (
-                    <TradeRow key={t.position.id} t={t} pick={pickOf(t)} />
+                    <TradeRow key={t.position.id} t={t} held={holdings?.byId.get(t.position.id)} pick={pickOf(t)} />
                   ))}
                 </div>
               ) : (
                 <div className="trade-list">
                   {shown.map((t) => (
-                    <TradeCard key={t.position.id} t={t} pick={pickOf(t)} />
+                    <TradeCard key={t.position.id} t={t} held={holdings?.byId.get(t.position.id)} pick={pickOf(t)} />
                   ))}
                 </div>
               )}
@@ -197,7 +203,7 @@ function TradeList() {
 /** Desktop table headers per section: ticker · setup · flags · detail · when · grade · R · money. */
 const COLUMNS: Record<PositionStatus, string[]> = {
   review_pending: ['종목', '셋업', '', '상태', '청산', '', 'R', '손익'],
-  open: ['종목', '셋업', '', '보유', '손절', '', '손절 시', ''],
+  open: ['종목', '셋업', '', '보유', '손절 (도달 시)', '', '평가 R', '평가손익'],
   planned: ['종목', '셋업', '', '계획 진입 / 손절', '수량', '', '', ''],
   done: ['종목', '셋업', '', '규칙', '청산', '등급', 'R', '손익'],
 }
@@ -228,7 +234,7 @@ function PickBox({ t, pick }: { t: TradeBundle; pick?: Pick }) {
   return <input type="checkbox" className="pick-box" checked={pick.on} onChange={(e) => pick.set(e.target.checked)} aria-label={`${tradeName(t.position)} 선택`} />
 }
 
-function TradeRow({ t, pick }: { t: TradeBundle; pick?: Pick }) {
+function TradeRow({ t, held, pick }: { t: TradeBundle; held?: Holding; pick?: Pick }) {
   const p = t.position
   const s = t.summary
   const currency = currencyOf(p.market)
@@ -267,16 +273,39 @@ function TradeRow({ t, pick }: { t: TradeBundle; pick?: Pick }) {
               : <span className="chip chip-warn">복기 전</span>}
       </span>
       <span className="small num faint" role="cell">
-        {p.status === 'open' ? price(t.currentStop) : p.status === 'planned' ? `${t.plan?.plan_qty ?? '—'}주` : last ? shortDateTime(last.ts) : ''}
+        {p.status === 'open' ? (
+          <>
+            {price(t.currentStop)} <StopOut t={t} />
+          </>
+        ) : p.status === 'planned' ? `${t.plan?.plan_qty ?? '—'}주` : last ? shortDateTime(last.ts) : ''}
       </span>
       <span role="cell">{closed && <GradeBadge grade={t.review?.grade} />}</span>
       <span className="tr-num" role="cell">
-        {closed ? <PnlText value={s.r} kind="r" className="strong" /> : p.status === 'open' ? <PnlText value={stopOutR(t)} kind="r" /> : null}
+        {closed ? <PnlText value={s.r} kind="r" className="strong" /> : p.status === 'open' ? <PnlText value={held?.now?.r} kind="r" className="strong" /> : null}
       </span>
       <span className="tr-num" role="cell">
         {closed && <PnlText value={s.pnl.realizedNet} kind="money" currency={currency} />}
+        {p.status === 'open' &&
+          (held?.now ? (
+            <span className="tr-two">
+              <PnlText value={held.now.money} kind="money" currency={currency} />
+              <span className="num small faint">{priceNow(held)}</span>
+            </span>
+          ) : (
+            <span className="small faint">{noValueText(held)}</span>
+          ))}
       </span>
     </Entry>
+  )
+}
+
+/** What the stop would leave, next to the stop price. */
+function StopOut({ t }: { t: TradeBundle }) {
+  const r = stopOutR(t)
+  return r === null ? null : (
+    <>
+      (<PnlText value={r} kind="r" />)
+    </>
   )
 }
 
@@ -285,7 +314,7 @@ function sortKey(t: TradeBundle): string {
   return t.fills.at(-1)?.ts ?? t.position.updated_at
 }
 
-function TradeCard({ t, pick }: { t: TradeBundle; pick?: Pick }) {
+function TradeCard({ t, held, pick }: { t: TradeBundle; held?: Holding; pick?: Pick }) {
   const p = t.position
   const s = t.summary
   const currency = currencyOf(p.market)
@@ -310,23 +339,30 @@ function TradeCard({ t, pick }: { t: TradeBundle; pick?: Pick }) {
           {postDays !== null && <span className="chip chip-warn">사후 차트 필요</span>}
         </div>
         <div className="small faint">
-          {p.status === 'planned' && t.plan
+          {p.status === 'open' ? (
+            <>
+              {held?.now && <span className="num">현재 {priceNow(held)} · </span>}
+              {`보유 ${s.pnl.openQty.toLocaleString()}주 @ ${formatPrice(s.pnl.avgCost, currency)} · 손절 ${t.currentStop ? formatPrice(t.currentStop, currency) : '—'} `}
+              <StopOut t={t} />
+            </>
+          ) : p.status === 'planned' && t.plan
             ? `계획 ${t.plan.plan_entry ? formatPrice(t.plan.plan_entry, currency) : '—'} / 손절 ${p.original_stop ? formatPrice(p.original_stop, currency) : '—'} · ${t.plan.plan_qty ?? '—'}주`
-            : p.status === 'open'
-              ? `보유 ${s.pnl.openQty.toLocaleString()}주 @ ${formatPrice(s.pnl.avgCost, currency)} · 손절 ${t.currentStop ? formatPrice(t.currentStop, currency) : '—'}`
-              : rules
+            : rules
                 ? `규칙 ${rules.filter(Boolean).length}/${rules.length}${last ? ` · ${shortDateTime(last.ts)}` : ''}`
                 : `복기 전${last ? ` · ${shortDateTime(last.ts)} 청산` : ''}`}
         </div>
       </div>
       <div className="trade-card-side">
         <GradeBadge grade={t.review?.grade} />
-        {p.status === 'open' && (
-          <>
-            <PnlText value={stopOutR(t)} kind="r" className="strong" />
-            <span className="small faint">손절 시</span>
-          </>
-        )}
+        {p.status === 'open' &&
+          (held?.now ? (
+            <>
+              <PnlText value={held.now.r} kind="r" className="strong" />
+              <PnlText value={held.now.money} kind="money" currency={currency} className="small" />
+            </>
+          ) : (
+            <span className="small faint">{noValueText(held)}</span>
+          ))}
         {(p.status === 'review_pending' || p.status === 'done') && (
           <>
             <PnlText value={s.r} kind="r" className="strong" />

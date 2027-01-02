@@ -18,12 +18,14 @@ import { BuyCheckSummary } from './BuyChecklist'
 import { DeleteSheet } from './DeleteSheet'
 import { FillSheet } from './FillSheet'
 import { FillTimeSheet } from './FillTimeSheet'
+import { asOf, noValueText, priceNow } from './holdingsText'
 import { PlanSheet } from './PlanSheet'
 import { ReviewForm } from './ReviewForm'
 import { SetupCheckSummary } from './SetupChecklist'
 import { SplitNote } from './SplitNote'
 import { SplitSheet } from './SplitSheet'
 import { StopSheet } from './StopSheet'
+import { useHoldings } from './useHoldings'
 
 type Open = null | { kind: 'plan' } | { kind: 'fill'; side: 'buy' | 'sell'; fill?: Fill } | { kind: 'stop'; move?: StopChange } | { kind: 'times' } | { kind: 'split' } | { kind: 'delete' }
 
@@ -31,6 +33,7 @@ export function TradeDetail({ id }: { id: string }) {
   const trade = useRepoQuery((r) => loadTrade(r, id), [id], { on: TRADE_ENTITIES })
   const [open, setOpen] = useState<Open>(null)
   const configured = useData((s) => !!s.config)
+  const held = useHoldings()?.byId.get(id)
 
   if (trade === undefined) return <p className="empty">불러오는 중…</p>
   if (trade === null)
@@ -89,6 +92,18 @@ export function TradeDetail({ id }: { id: string }) {
                 <div className="field-label">보유</div>
                 <span className="num stat-big">{s.pnl.openQty.toLocaleString()}주</span>
                 <span className="num small faint">@ {formatPrice(s.pnl.avgCost, currency)}</span>
+              </div>
+              <div className="stat-box">
+                <div className="field-label">평가손익{held?.now ? ` · ${asOf([held])}` : ''}</div>
+                {held?.now ? (
+                  <>
+                    <PnlText value={held.now.r} kind="r" className="stat-big" />
+                    <PnlText value={held.now.money} kind="money" currency={currency} />
+                    <span className="num small faint">{priceNow(held)}</span>
+                  </>
+                ) : (
+                  <span className="small faint">{noValueText(held)}</span>
+                )}
               </div>
               <div className="stat-box">
                 <div className="field-label">손절 시</div>

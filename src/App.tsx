@@ -4,6 +4,7 @@ import { riskState } from './core/goals'
 import { readGoals } from './data/goals'
 import { RiskBanner } from './features/goals/RiskBanner'
 import { UndoToast } from './features/trades/UndoToast'
+import { useHoldingAutoRefresh } from './features/trades/useHoldings'
 import { RiskContext, type RiskInfo } from './features/goals/risk'
 import { useData } from './data/dataStore'
 import { loadAllTrades, TRADE_ENTITIES } from './data/trades'
@@ -67,6 +68,7 @@ export default function App() {
     const t = setInterval(() => setNow(new Date().toISOString()), 60_000)
     return () => clearInterval(t)
   }, [])
+  useHoldingAutoRefresh(now)
   const risk = useMemo<RiskInfo | null>(
     () => (counts ? { goals: counts.goals, events: counts.events, state: riskState(counts.events, counts.goals, now) } : null),
     [counts, now],
