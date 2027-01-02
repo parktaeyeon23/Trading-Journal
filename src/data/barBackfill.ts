@@ -7,6 +7,7 @@
 import { windowsToFetch, type FetchWindow, type HoldWindow } from '../core/bars'
 import { tradeDate } from '../core/calendar'
 import { compareFills, entrySide } from '../core/pnl'
+import { sameShareUnits } from '../core/risk'
 import { BackendError } from './backend'
 import type { LocalRepo } from './repo'
 import type { TradeBundle } from './trades'
@@ -34,10 +35,24 @@ export async function cachedDates(repo: LocalRepo, symbols: string[]): Promise<M
   return new Map(await Promise.all(unique.map(async (s) => [s, (await repo.listSymbol(s)).map((b) => b.date)] as [string, string[]])))
 }
 
+/** Symbols whose cached bars are in another share count than a fill (cached before a split): they need fetching again. */
+async function outdatedSymbols(repo: LocalRepo, trades: TradeBundle[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  for (const t of trades) {
+    const h = holdWindow(t)
+    if (!h || !t.summary.firstEntry) continue
+    const bar = (await repo.listSymbol(h.cacheSymbol)).find((b) => b.date >= h.from && b.date <= h.to)
+    if (!sameShareUnits(t.summary.firstEntry, bar)) out.add(h.cacheSymbol)
+  }
+  return out
+}
+
 export async function pendingWindows(repo: LocalRepo, trades: TradeBundle[], now = Date.now()): Promise<FetchWindow[]> {
   const holds = trades.map(holdWindow).filter((h): h is HoldWindow => !!h)
   const tried = (await repo.getMeta<Record<string, number>>(META_TRIED)) ?? {}
-  return windowsToFetch(holds, await cachedDates(repo, holds.map((h) => h.cacheSymbol))).filter((w) => !(now - (tried[keyOf(w)] ?? 0) < RETRY_AFTER_DAYS * 86400000))
+  const have = await cachedDates(repo, holds.map((h) => h.cacheSymbol))
+  for (const symbol of await outdatedSymbols(repo, trades)) have.set(symbol, [])
+  return windowsToFetch(holds, have).filter((w) => !(now - (tried[keyOf(w)] ?? 0) < RETRY_AFTER_DAYS * 86400000))
 }
 
 const keyOf = (w: FetchWindow) => `${w.cacheSymbol}|${w.from}|${w.to}`

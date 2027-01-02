@@ -19,6 +19,8 @@ export async function writeSetting(repo: LocalRepo, key: string, value: unknown)
 
 export const SETTING_KEYS = {
   accountSize: (market: 'KR' | 'US') => `account_size_${market}`,
+  /** [{ date, size }] — when the account size changed (data/accounts.ts). */
+  accountHistory: (market: 'KR' | 'US') => `account_history_${market}`,
   defaultRptPct: 'default_rpt_pct',
   maxPositionPct: 'max_position_pct',
   maxOpenRiskPct: 'max_open_risk_pct',

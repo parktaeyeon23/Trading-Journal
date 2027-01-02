@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { answersFor, readBuyCheck } from '../../core/buyChecks'
 import { formatMoney, formatPct, formatPrice, parseAmount } from '../../core/format'
 import { PYRAMID_PRESETS, splitStages } from '../../core/pyramid'
+import { firstTarget, TARGET_R } from '../../core/target'
 import { useData } from '../../data/dataStore'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
 import { createPlannedTrade, setReasonTags, updatePlan, type TradeBundle } from '../../data/trades'
@@ -12,6 +13,7 @@ import { Sheet } from '../../ui/Sheet'
 import { currencyOf } from '../../ui/tradeText'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { BuyChecklist } from './BuyChecklist'
+import { SetupPicker } from './SetupPicker'
 import { useBuyRules } from './useBuyRules'
 
 interface Props {
@@ -55,14 +57,10 @@ export function PlanSheet({ trade, onClose }: Props) {
   const setupRules = useBuyRules(setup.trim())
   // Before the first buy it can always be ticked; afterwards only what was answered at the buy can be corrected.
   const buyRules = setupRules?.length && (!trade?.fills.length || (!!check0?.at && check0.setup === setup.trim())) ? setupRules : null
-  // Typing a setup that is not a tag; null until the user decides, then as chosen.
-  const [custom, setCustom] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   const tags = useRepoQuery((r) => r.list('Tags'), [], { on: ['Tags'] })
-  const setups = [...new Set((tags ?? []).filter((t) => t.family === 'setup').map((t) => t.name))].sort((a, b) => a.localeCompare(b, 'ko'))
-  const typing = custom ?? (!!tags && !!setup && !setups.includes(setup))
   const reasonTags = (tags ?? []).filter((t) => t.family === 'reason').sort((a, b) => a.name.localeCompare(b.name, 'ko'))
   const reasonIds = new Set(reasonTags.map((t) => t.id))
   // null until the user touches a tag: until then the trade's saved reason tags show (once the Tag rows have loaded).
@@ -82,6 +80,7 @@ export function PlanSheet({ trade, onClose }: Props) {
   const qty = parseAmount(qtyText)
   const risk = entry > 0 && stop > 0 && qty > 0 ? qty * Math.abs(entry - stop) : null
   const rpt = risk && account ? (risk / account) * 100 : null
+  const target = firstTarget({ direction, entry, stop, qty })
   const currency = currencyOf(market)
   const hasFills = !!trade?.fills.length
 
@@ -175,39 +174,7 @@ export function PlanSheet({ trade, onClose }: Props) {
             <input className="input" value={tickerName} onChange={(e) => setTickerName(e.target.value)} placeholder={market === 'KR' ? '한미반도체' : 'Credo Technology'} />
           </label>
         </div>
-        <div className="field">
-          <span className="field-label" id="setup-label">
-            셋업 *
-          </span>
-          <div className="row wrap" role="group" aria-labelledby="setup-label">
-            {setups.map((s) => (
-              <button
-                key={s}
-                type="button"
-                className="pill"
-                aria-pressed={!typing && setup === s}
-                onClick={() => {
-                  setCustom(false)
-                  setSetup(s)
-                }}
-              >
-                {s}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="pill pill-dashed"
-              aria-pressed={typing}
-              onClick={() => {
-                setCustom(true)
-                if (setups.includes(setup)) setSetup('')
-              }}
-            >
-              직접 입력
-            </button>
-          </div>
-          {typing && <input className="input" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="셋업 이름" aria-label="셋업 직접 입력" />}
-        </div>
+        <SetupPicker label="셋업 *" value={setup} onChange={setSetup} />
         <label className="field">
           <span className="field-label">시장 국면</span>
           <select className="input" value={regime ?? ''} onChange={(e) => setRegime(e.target.value as Position['regime'])}>
@@ -254,6 +221,12 @@ export function PlanSheet({ trade, onClose }: Props) {
         </div>
         <p className="help">
           리스크 {risk !== null ? formatMoney(risk, currency, false) : '—'} · RPT {rpt !== null ? formatPct(rpt) : account ? '—' : '계좌 규모를 계산기에서 저장하면 표시'}
+          {target && (
+            <>
+              <br />
+              {TARGET_R}R 도달 <b className="num">{formatPrice(target.price, currency)}</b>에서 1/3 <b className="num">{target.qty.toLocaleString()}주</b> {direction === 'long' ? '매도' : '매수'}
+            </>
+          )}
         </p>
         <div className="field-pair">
           <label className="field">

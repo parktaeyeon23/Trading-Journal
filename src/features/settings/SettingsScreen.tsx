@@ -3,6 +3,7 @@ import { BackendError } from '../../data/backend'
 import { makeAdapter, useData } from '../../data/dataStore'
 import type { ConflictRecord } from '../../data/repo'
 import { formatClock, syncLabel } from '../../ui/syncText'
+import { AccountSizeCard } from './AccountSizeCard'
 import { BackupCard } from './BackupCard'
 import { RulesCard, TagsCard } from './TagsRulesCard'
 import { GoalsCard } from './GoalsCard'
@@ -123,6 +124,7 @@ export function SettingsScreen() {
       </section>
 
       <TradingSettingsCard />
+      <AccountSizeCard />
       <GoalsCard />
       <TagsCard />
       <RulesCard />

@@ -5,12 +5,17 @@ import { PYRAMID_PRESETS, splitStages } from '../../core/pyramid'
 import { openRiskPct, type Bar } from '../../core/risk'
 import { DEFAULT_MAX_POSITION_PCT, sizePosition, type Direction, type SizingError } from '../../core/sizing'
 import { adrPct, atrStop, dayExtremeStop, swingStop } from '../../core/stops'
+import { firstTarget, TARGET_R } from '../../core/target'
+import { tradeDate } from '../../core/calendar'
+import { setAccountSize } from '../../data/accounts'
 import { BackendError } from '../../data/backend'
 import { useData } from '../../data/dataStore'
 import { cachedBars, openRiskItems } from '../../data/queries'
-import { readSetting, SETTING_KEYS, writeSetting } from '../../data/settings'
+import { readSetting, SETTING_KEYS } from '../../data/settings'
+import { createPlannedTrade } from '../../data/trades'
 import type { Market } from '../../data/types'
 import { hrefFor } from '../../ui/routes'
+import { SetupPicker } from '../trades/SetupPicker'
 
 type QuoteState =
   | { kind: 'idle' }
@@ -58,6 +63,8 @@ export function CalculatorScreen() {
   const [entryText, setEntryText] = useState('')
   const [stopText, setStopText] = useState('')
   const [atrMult, setAtrMult] = useState('1.5')
+  const [setup, setSetup] = useState('')
+  const [askSetup, setAskSetup] = useState(false)
   const [weightsKey, setWeightsKey] = useState('50/30/20')
   const [useCapped, setUseCapped] = useState(true)
   const [quote, setQuote] = useState<QuoteState>({ kind: 'idle' })
@@ -119,6 +126,7 @@ export function CalculatorScreen() {
   const result = outcome.ok ? outcome.result : null
   const chosen = result ? (result.capped && useCapped ? { ...result, ...result.capped } : result) : null
   const stages = chosen ? splitStages(chosen.qty, weights) : []
+  const target = chosen ? firstTarget({ direction, entry, stop, qty: chosen.qty }) : null
   const totalOpenRisk = openRisk.pct + (chosen?.accountRiskPct ?? 0)
 
   function switchMarket(m: Market) {
@@ -160,37 +168,40 @@ export function CalculatorScreen() {
     if (!repo || accountText === '') return
     const v = parseAmount(accountText)
     if (!(v > 0) || v === accounts[market]) return
-    await writeSetting(repo, SETTING_KEYS.accountSize(market), v)
+    await setAccountSize(repo, market, v, tradeDate(nowIso(), market))
     setAccounts((a) => ({ ...a, [market]: v }))
   }
 
-  async function sendToTrade() {
+  async function sendToTrade(withoutSetup = false) {
     if (!repo || !result || !chosen || chosen.qty <= 0) return
+    if (!setup.trim() && !withoutSetup) return setAskSetup(true)
+    setAskSetup(false)
+    setSetup('')
     const ticker = symbol.trim().toUpperCase()
     const at = nowIso()
-    const position = await repo.put('Positions', {
-      ticker: ticker || '(미정)',
-      ticker_name: quote.kind === 'ok' ? quote.name : null,
-      market,
-      direction,
-      status: 'planned',
-      original_stop: stop,
-      no_plan: false,
-    })
-    await repo.put('Plans', {
-      position_id: position.id,
-      plan_entry: entry,
-      plan_stop: stop,
-      plan_qty: chosen.qty,
-      rpt_pct: rptPct,
-      risk_amount: chosen.riskAmount,
-      pyramid_plan: { preset: weightsKey, weights, stages },
-      calc_snapshot: {
-        at,
-        input: { market, symbol: ticker, direction, account, rptPct, entry, stop, maxPositionPct: limits.maxPositionPct },
-        result,
-        usedCapped: !!(result.capped && useCapped),
-        quote: quote.kind === 'ok' ? { price: quote.price, asOf: quote.asOf } : null,
+    const position = await createPlannedTrade(repo, {
+      position: {
+        ticker: ticker || '(미정)',
+        ticker_name: quote.kind === 'ok' ? quote.name : null,
+        market,
+        direction,
+        setup: setup.trim() || null,
+        original_stop: stop,
+      },
+      plan: {
+        plan_entry: entry,
+        plan_stop: stop,
+        plan_qty: chosen.qty,
+        rpt_pct: rptPct,
+        risk_amount: chosen.riskAmount,
+        pyramid_plan: { preset: weightsKey, weights, stages },
+        calc_snapshot: {
+          at,
+          input: { market, symbol: ticker, direction, account, rptPct, entry, stop, maxPositionPct: limits.maxPositionPct },
+          result,
+          usedCapped: !!(result.capped && useCapped),
+          quote: quote.kind === 'ok' ? { price: quote.price, asOf: quote.asOf } : null,
+        },
       },
     })
     const item: HistoryItem = { at, market, symbol: ticker, direction, account, rptPct, entry, stop, qty: chosen.qty }
@@ -379,6 +390,12 @@ export function CalculatorScreen() {
                     </div>
                   </dl>
 
+                  {target && (
+                    <p className="help" style={{ margin: 0 }}>
+                      {TARGET_R}R 도달 <b className="num">{formatPrice(target.price, currency)}</b>에서 1/3 <b className="num">{target.qty.toLocaleString()}주</b> {direction === 'long' ? '매도' : '매수'}
+                    </p>
+                  )}
+
                   {result!.capped && (
                     <div className="warn">
                       <p style={{ margin: 0 }}>
@@ -404,6 +421,22 @@ export function CalculatorScreen() {
                   {chosen.qty === 0 && <p className="warn">1주 리스크가 RPT 예산보다 큽니다. 손절을 좁히거나 RPT를 높이세요.</p>}
 
                   <EntryRiskNotice />
+                  <SetupPicker
+                    label="셋업"
+                    value={setup}
+                    onChange={(s) => {
+                      setSetup(s)
+                      if (s.trim()) setAskSetup(false)
+                    }}
+                  />
+                  {askSetup && (
+                    <p className="notice notice-warn" role="alert">
+                      셋업을 고르면 셋업별 성적과 매수 직전 체크리스트에 들어갑니다.{' '}
+                      <button type="button" className="link-inline" onClick={() => void sendToTrade(true)}>
+                        셋업 없이 보내기
+                      </button>
+                    </p>
+                  )}
                   <button type="button" className="btn btn-primary btn-block" onClick={() => void sendToTrade()} disabled={chosen.qty <= 0}>
                     트레이드로 보내기
                   </button>

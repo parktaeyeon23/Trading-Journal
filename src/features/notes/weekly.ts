@@ -1,7 +1,7 @@
 import { buildAnaTrade, disciplineScore, type AnaTrade } from '../../core/analysis'
 import { addDays, tradeEvents, weeklyStats, type CalEvent, type UnitContext, type WeeklyStats } from '../../core/calendar'
+import { readAllAccountPoints } from '../../data/accounts'
 import type { LocalRepo } from '../../data/repo'
-import { readSetting, SETTING_KEYS } from '../../data/settings'
 import { cachedRead } from '../../data/readCache'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import type { Tag } from '../../data/types'
@@ -32,12 +32,11 @@ export function loadWeekBase(repo: LocalRepo): Promise<WeekBase> {
 }
 
 async function readWeekBase(repo: LocalRepo): Promise<WeekBase> {
-  const [trades, bars, tags, accountKR, accountUS] = await Promise.all([
+  const [trades, bars, tags, accounts] = await Promise.all([
     loadAllTrades(repo),
     repo.listSymbol(FX_SYMBOL),
     repo.list('Tags'),
-    readSetting<number | null>(repo, SETTING_KEYS.accountSize('KR'), null),
-    readSetting<number | null>(repo, SETTING_KEYS.accountSize('US'), null),
+    readAllAccountPoints(repo),
   ])
   const usdkrw: Record<string, number> = {}
   for (const b of bars) if (typeof b.close === 'number') usdkrw[b.date] = b.close
@@ -60,7 +59,7 @@ async function readWeekBase(repo: LocalRepo): Promise<WeekBase> {
       }),
     )
     .filter((a): a is AnaTrade => !!a)
-  return { trades, events, ctx: { usdkrw, accountKR, accountUS }, tags, closed }
+  return { trades, events, ctx: { usdkrw, accounts }, tags, closed }
 }
 
 /** Results that closed Monday–Sunday of the week. */

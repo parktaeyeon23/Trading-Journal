@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { answersFor, readBuyCheck } from '../../core/buyChecks'
 import { defaultFees } from '../../core/fees'
-import { formatPrice, parseAmount } from '../../core/format'
+import { formatPct, formatPrice, parseAmount } from '../../core/format'
 import { entrySide } from '../../core/pnl'
 import { pyramidState } from '../../core/pyramid'
+import { overPlan } from '../../core/target'
 import { useData } from '../../data/dataStore'
 import { readSetting, SETTING_KEYS } from '../../data/settings'
 import { addFill, createUnplannedTrade, FillOrderError, removeFill, saveBuyCheck, updateFill, type TradeBundle } from '../../data/trades'
@@ -90,6 +91,10 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
   const auto = rates && price > 0 && qty > 0 ? defaultFees(market, side, price, qty, rates) : { fee: null, tax: null }
   const fee = feeText !== null ? parseAmount(feeText) : auto.fee
   const tax = taxText !== null ? parseAmount(taxText) : auto.tax
+
+  // Buying past the plan is only pointed out, never blocked.
+  const planQty = trade?.plan?.plan_qty
+  const over = trade && isEntry ? overPlan(planQty, trade.summary.pnl.entryQty - (editing?.qty ?? 0), qty) : 0
 
   async function save() {
     if (!repo) return
@@ -221,6 +226,11 @@ export function FillSheet({ trade, side: sideProp, fill: editing, onClose }: Pro
           </div>
         </details>
         {checks && <MissingNotice rules={checks} ticked={ticked} />}
+        {over > 0 && planQty && (
+          <p className="notice notice-warn" role="status">
+            계획 <b className="num">{planQty.toLocaleString()}주</b>보다 <b className="num">{over.toLocaleString()}주</b> 많습니다 (합계 {(planQty + over).toLocaleString()}주, 계획의 {formatPct(((planQty + over) / planQty) * 100, 0)}).
+          </p>
+        )}
         {isEntry && !editing && <EntryRiskNotice />}
         {error && (
           <p className="notice notice-bad" role="alert">

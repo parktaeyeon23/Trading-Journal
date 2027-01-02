@@ -1,13 +1,14 @@
+import type { AccountPoint } from '../../core/account'
 import { buildAnaTrade, type AnaTrade } from '../../core/analysis'
 import { readBuyCheck, type RuleMetaMap } from '../../core/buyChecks'
 import type { Bar } from '../../core/risk'
+import { readAllAccountPoints } from '../../data/accounts'
 import { cacheSymbolOf } from '../../data/barBackfill'
 import type { LocalRepo } from '../../data/repo'
-import { readSetting, SETTING_KEYS } from '../../data/settings'
 import { cachedRead } from '../../data/readCache'
 import { readRuleMeta } from '../../data/setups'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
-import type { Rule, Tag } from '../../data/types'
+import type { Market, Rule, Tag } from '../../data/types'
 import { useRepoQuery } from '../../ui/useRepoQuery'
 import { FX_SYMBOL } from '../calendar/useCalendarData'
 
@@ -21,8 +22,8 @@ export interface AnalysisBase {
   /** Deleted and switched-off rules too: old answers still need their text. */
   rules: Rule[]
   ruleMeta: RuleMetaMap
-  accountKR: number | null
-  accountUS: number | null
+  /** Account size over time, per market. */
+  accounts: Record<Market, AccountPoint[]>
   usdkrw: Record<string, number>
 }
 
@@ -34,14 +35,13 @@ export function loadAnalysisBase(repo: LocalRepo): Promise<AnalysisBase> {
 }
 
 async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
-  const [bundles, fx, tags, rules, ruleMeta, accountKR, accountUS] = await Promise.all([
+  const [bundles, fx, tags, rules, ruleMeta, accounts] = await Promise.all([
     loadAllTrades(repo),
     repo.listSymbol(FX_SYMBOL),
     repo.list('Tags'),
     repo.list('Rules', { includeDeleted: true }),
     readRuleMeta(repo),
-    readSetting<number | null>(repo, SETTING_KEYS.accountSize('KR'), null),
-    readSetting<number | null>(repo, SETTING_KEYS.accountSize('US'), null),
+    readAllAccountPoints(repo),
   ])
   const usdkrw: Record<string, number> = {}
   for (const b of fx) if (typeof b.close === 'number') usdkrw[b.date] = b.close
@@ -73,7 +73,7 @@ async function readBase(repo: LocalRepo): Promise<AnalysisBase> {
     })
     if (a) trades.push(a)
   }
-  return { trades, bundles: new Map(bundles.map((b) => [b.position.id, b])), allBundles: bundles, tags, rules, ruleMeta, accountKR, accountUS, usdkrw }
+  return { trades, bundles: new Map(bundles.map((b) => [b.position.id, b])), allBundles: bundles, tags, rules, ruleMeta, accounts, usdkrw }
 }
 
 /** Rebuilt only when local data changes; filters work on this in memory. */

@@ -52,6 +52,16 @@ export interface Excursion {
   maeR: number | null
 }
 
+/**
+ * False when a price lies far outside its day's bar: the bar and the fill are
+ * then in different share counts (a split or bonus issue restated one of them).
+ * The margin leaves room for pre-market and overnight prices.
+ */
+export function sameShareUnits(price: number, bar: Bar | undefined): boolean {
+  if (!bar?.high || !bar.low) return true
+  return price <= bar.high * 1.4 && price >= bar.low / 1.4
+}
+
 /** MFE/MAE from daily bars between entry and exit dates (inclusive). */
 export function excursion(direction: Direction, entryPrice: number, originalStop: number | null | undefined, bars: Bar[]): Excursion | null {
   const highs = bars.map((b) => b.high).filter((v): v is number => typeof v === 'number')

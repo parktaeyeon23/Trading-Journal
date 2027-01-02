@@ -6,10 +6,11 @@
  * and in R. R only exists for trades with an original stop / planned risk;
  * trades without it simply drop out of R metrics.
  */
+import { pointAt, type AccountPoint } from './account'
 import { addDays, tradeDate, weekdayMon0, type CalMarket } from './calendar'
 import { rateOn } from './fx'
 import { compareFills, entrySide, positionPnl, type PnlFill } from './pnl'
-import { excursion, type Bar } from './risk'
+import { excursion, sameShareUnits, type Bar } from './risk'
 import type { Direction } from './sizing'
 
 export type Grade = 'A' | 'B' | 'C' | 'D'
@@ -83,7 +84,8 @@ export function buildAnaTrade(t: AnaTradeInput): AnaTrade | null {
   const exitDate = tradeDate(pnl.exits[pnl.exits.length - 1].ts, t.market)
   const rate = t.market === 'US' ? rateOn(exitDate, t.usdkrw) : 1
   const window = t.bars.filter((b) => b.date >= entryDate && b.date <= exitDate)
-  const ex = excursion(t.direction, first.price, t.originalStop, window)
+  // Bars in another share count would show a huge move that never happened: better none.
+  const ex = sameShareUnits(first.price, window[0]) ? excursion(t.direction, first.price, t.originalStop, window) : null
   const widened = t.stopMoves.filter((m) => typeof m.oldStop === 'number' && (t.direction === 'long' ? m.newStop < m.oldStop : m.newStop > m.oldStop)).length
   const grade = t.grade && ['A', 'B', 'C', 'D'].includes(t.grade) ? (t.grade as Grade) : null
   return {
@@ -200,7 +202,7 @@ export interface Metrics {
   profitFactor: number | null
   /** Largest peak-to-trough fall of the cumulative value, by exit day (≤ 0). */
   maxDrawdown: number
-  /** maxDrawdown as % of `account + peak` when an account size is given. */
+  /** maxDrawdown as % of the account at the peak, when its size over time is given. */
   maxDrawdownPct: number | null
   avgHoldWin: number | null
   avgHoldLoss: number | null
@@ -208,7 +210,7 @@ export interface Metrics {
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
 
-export function metrics(trades: AnaTrade[], val: Val, account?: number | null): Metrics {
+export function metrics(trades: AnaTrade[], val: Val, accounts: AccountPoint[] = []): Metrics {
   const rows = trades.map((t) => ({ t, v: val(t) })).filter((x): x is { t: AnaTrade; v: number } => x.v !== null)
   const wins = rows.filter((x) => x.v > 0)
   const losses = rows.filter((x) => x.v < 0)
@@ -220,13 +222,28 @@ export function metrics(trades: AnaTrade[], val: Val, account?: number | null): 
   let cum = 0
   let peak = 0
   let dd = 0
-  let ddPeak = 0
-  for (const x of [...rows].sort((a, b) => (a.t.exitDate < b.t.exitDate ? -1 : a.t.exitDate > b.t.exitDate ? 1 : 0))) {
+  let peakDate = ''
+  /** Account at the peak the largest fall started from. */
+  let ddBase: number | null = null
+  const byExit = [...rows].sort((a, b) => (a.t.exitDate < b.t.exitDate ? -1 : a.t.exitDate > b.t.exitDate ? 1 : 0))
+  /** The size entered for the peak's day plus what was made since it was entered. */
+  const accountAtPeak = () => {
+    const at = pointAt(accounts, peakDate)
+    if (!at) return null
+    // Before the first entry its size is taken as the starting capital.
+    const madeBefore = at.date > peakDate ? 0 : byExit.reduce((s, x) => (x.t.exitDate < at.date ? s + x.v : s), 0)
+    return at.size + peak - madeBefore
+  }
+  for (const x of byExit) {
+    if (!peakDate) peakDate = x.t.exitDate
     cum += x.v
-    peak = Math.max(peak, cum)
+    if (cum > peak) {
+      peak = cum
+      peakDate = x.t.exitDate
+    }
     if (cum - peak < dd) {
       dd = cum - peak
-      ddPeak = peak
+      ddBase = accountAtPeak()
     }
   }
   return {
@@ -243,7 +260,7 @@ export function metrics(trades: AnaTrade[], val: Val, account?: number | null): 
     payoff: aw !== null && al !== null ? aw / Math.abs(al) : null,
     profitFactor: gl < 0 ? gw / Math.abs(gl) : null,
     maxDrawdown: dd,
-    maxDrawdownPct: account && account > 0 ? (dd / (account + ddPeak)) * 100 : null,
+    maxDrawdownPct: ddBase && ddBase > 0 ? (dd / ddBase) * 100 : accounts.length && dd === 0 ? 0 : null,
     avgHoldWin: avg(wins.map((x) => x.t.holdDays)),
     avgHoldLoss: avg(losses.map((x) => x.t.holdDays)),
   }

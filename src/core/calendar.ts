@@ -7,6 +7,7 @@
  * Trading day = the fill's date in its market's time zone (KR Seoul, US New York),
  * so a 02:00 KST US sale counts on the US session date, like the broker statement.
  */
+import { accountAt, type AccountPoint } from './account'
 import { toKrw } from './fx'
 import { compareFills, entrySide, positionPnl, type PnlFill } from './pnl'
 import type { Direction } from './sizing'
@@ -136,8 +137,8 @@ export function tradeEvents(t: CalTradeInput, basis: DateBasis): CalEvent[] {
 export interface UnitContext {
   /** date → KRW per 1 USD */
   usdkrw: Record<string, number>
-  accountKR: number | null
-  accountUS: number | null
+  /** Account size over time, per market. */
+  accounts: Record<CalMarket, AccountPoint[]>
 }
 
 /** The event in the chosen unit; null when it can't be converted (no rate, no 1R, no account size). */
@@ -147,7 +148,8 @@ export function eventValue(e: CalEvent, unit: CalUnit, ctx: UnitContext): number
     case 'R':
       return e.r
     case 'PCT': {
-      const acct = e.market === 'KR' ? ctx.accountKR : ctx.accountUS
+      // The size on that day: a withdrawal later must not change an old result.
+      const acct = accountAt(ctx.accounts[e.market], e.date)
       return acct && acct > 0 ? (e.net / acct) * 100 : null
     }
     case 'KRW':

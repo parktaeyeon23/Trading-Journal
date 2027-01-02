@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { dailyBuckets, tradeEvents, type CalEvent, type DayBucket, type UnitContext } from '../../core/calendar'
+import { readAllAccountPoints } from '../../data/accounts'
 import type { LocalRepo } from '../../data/repo'
-import { readSetting, SETTING_KEYS } from '../../data/settings'
 import { cachedRead } from '../../data/readCache'
 import { loadAllTrades, TRADE_ENTITIES, type TradeBundle } from '../../data/trades'
 import type { Tag } from '../../data/types'
@@ -26,19 +26,18 @@ export function loadCalendarBase(repo: LocalRepo): Promise<CalendarBase> {
 }
 
 async function readBase(repo: LocalRepo): Promise<CalendarBase> {
-  const [trades, bars, notes, tags, accountKR, accountUS] = await Promise.all([
+  const [trades, bars, notes, tags, accounts] = await Promise.all([
     loadAllTrades(repo),
     repo.listSymbol(FX_SYMBOL),
     repo.list('DailyNotes'),
     repo.list('Tags'),
-    readSetting<number | null>(repo, SETTING_KEYS.accountSize('KR'), null),
-    readSetting<number | null>(repo, SETTING_KEYS.accountSize('US'), null),
+    readAllAccountPoints(repo),
   ])
   const usdkrw: Record<string, number> = {}
   for (const b of bars) if (typeof b.close === 'number') usdkrw[b.date] = b.close
   return {
     trades,
-    ctx: { usdkrw, accountKR, accountUS },
+    ctx: { usdkrw, accounts },
     noteDates: new Set(notes.filter((n) => (n.premarket ?? '').trim() || (n.postmarket ?? '').trim()).map((n) => n.date)),
     tags,
   }

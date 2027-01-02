@@ -44,7 +44,8 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
 
 - 화면은 `src/data/repo.ts`의 `LocalRepo`(Zustand `useData`로 얻음)로만 읽고 쓴다. 데이터 네트워크는 `SyncEngine`만 쓴다. 예외: 실시간 시세는 `useData().getQuote` (실패하면 동기화된 MarketCache로 대체). 예외 2: 마켓 탭(`#/market`)은 별도 마켓 컨디션 GAS를 `src/data/marketCondition.ts`의 `mcdCall`로만 부른다. 마켓 판정·계좌 입력은 그 서버에 있고 저널 시트·IndexedDB에 저장하지 않는다. 접속 정보는 localStorage `mcd.cfg`(이 기기). 마지막 판정은 `mcd.latest`에 저장해 먼저 보여주고, MCD `status`의 `latest_at`이 저장된 `judged_at`과 다를 때만 `latest`를 받는다 (`needsLatest`). 판정 실행은 '지금 판정'으로만 (MCD 서버 자동 예약 없음).
   - 앱 설정값(계좌 규모, 기본 RPT, 상한 등)은 Settings 엔티티, `src/data/settings.ts`로 읽고 쓴다.
-  - 포지션을 바꾸는 쓰기(계획·체결·손절 이동·복기)는 `src/data/trades.ts` 함수로만 한다. 상태(planned/open/review_pending/done)는 체결과 복기에서 자동으로 정해진다.
+  - 계좌 규모는 `src/data/accounts.ts`로만 바꾼다: 지금 값은 Settings `account_size_<시장>`, 바뀐 날짜 목록은 `account_history_<시장>`. 목록이 없으면 계획의 `calc_snapshot`에서 읽는다. %·최대 낙폭 %는 항상 그 날짜의 규모(`accountAt`, `src/core/account.ts`)로 나누고 지금 규모로 나누지 않는다.
+  - 포지션을 바꾸는 쓰기(계획·체결·손절 이동·복기)는 `src/data/trades.ts` 함수로만 한다. 예외: 무상증자·분할 환산은 `src/data/splits.ts`. 상태(planned/open/review_pending/done)는 체결과 복기에서 자동으로 정해진다.
   - 트레이드 삭제는 `deleteTrades`로 포지션 행에만 삭제 표시한다. 딸린 체결·복기·차트 행은 지우지 않는다 (ChartImages를 지우면 GAS가 Drive 이미지를 휴지통으로 옮긴다). 복구는 `restoreTrades`. 트레이드를 읽을 때는 항상 살아 있는 포지션에서 시작한다.
   - 체결 정렬은 항상 `compareFills` (ts, 같으면 created_at). 기본 태그·규칙은 고정 id로 시드한다.
   - 기본 태그·규칙(`src/data/defaults.ts`)은 첫 동기화 전까지 임시 행이다: 옛 날짜(`SEED_AT`)로 넣고 outbox에 넣지 않는다 (`repo.seed`, 이 예외만 허용). 기기의 첫 동기화는 올리기 전에 먼저 받고(`onFirstPull`), `settleDefaults`가 새 계정이면 올리고 쓰던 계정이면 버린다. 이미 쓰는 계정에 기본 항목을 더할 때는 시드가 아니라 `upgradeSetups` 같은 한 번짜리 이관으로 한다.
@@ -68,6 +69,9 @@ PRD와 단계별 프롬프트: "ALPHA JOURNAL — 장기 사용 투자일지 앱
   - MFE/MAE용 종목 일봉은 GAS `getBars`로 받아 MarketCache(`KR:042700|날짜`)에 저장·동기화 (`src/data/barBackfill.ts`).
   - 진입 근거 태그는 Tag family `reason`, 계획에서 `setReasonTags`로만 바꾼다. 복기 저장은 reason 태그를 건드리지 않는다.
   - 저장된 뷰는 Settings `saved_views`, 월말 대조는 Settings `recon_YYYY-MM`.
+- 주식 수 환산(무상증자·분할·병합): 계산은 `src/core/split.ts`, 쓰기는 `applySplit`·`undoSplit`. 권리락일(시장 날짜) 전 체결·계획·손절만 바꾸고 체결 금액(가격×수량)·수수료·`risk_amount`는 그대로 둔다. 바꾸기 전 값은 Settings `split_log`에 남기고, 환산 뒤 고친 것이 있으면 되돌리기를 거부한다.
+  - 진입가가 그날 일봉 범위를 크게 벗어나면(`sameShareUnits`) 주식 수가 다른 봉으로 보고 MFE/MAE에 쓰지 않고 다시 받는다.
+- 첫 익절 기준(3R, 1/3)과 계획 수량 초과 계산은 `src/core/target.ts`. 둘 다 안내만 하고 기록을 막지 않는다.
 - 매수 직전 체크리스트: 계산은 `src/core/buyChecks.ts`, 항목·이관은 `src/data/setups.ts`. 항목은 Rules 행이고, 매수 직전·필수·순서는 Settings `rule_meta`(기본값은 코드, `readRuleMeta`로만 읽는다). 답은 계획의 `pre_condition.buy_check`에 `saveBuyCheck`로 저장하고 `at`은 첫 매수를 저장할 때 찍는다 (`at`이 없으면 복기·분석에 쓰지 않는다). 빠진 필수 항목은 경고만 한다. 가점은 복기 체크리스트와 등급에 넣지 않는다.
   - 계정 전체에 한 번만 하는 이관(`upgradeSetups`)은 동기화가 끝난 뒤(`onSynced`)에 돈다. 덜 받은 기기가 옛 행으로 새 행을 덮지 않게 하기 위해서다.
 - 마켓 컨디션 화면 계산(서킷브레이커 남은 횟수·등급 순서·층 막대)은 `src/core/marketCondition.ts`. 한도 표 `MCD_LIMITS`는 마켓 컨디션 서버 `Core.gs`의 LIMITS와 같아야 한다. 등급 색은 `--grade-*` 토큰(손익 색 쓰지 않기).

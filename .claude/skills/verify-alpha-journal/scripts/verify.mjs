@@ -35,6 +35,14 @@ function loadPlaywright() {
 // ---------- journeys ----------
 const field = (scope, name) => scope.getByLabel(name, { exact: false }).first()
 const btn = (scope, name, exact = true) => scope.getByRole('button', { name, exact })
+/** The same screen at phone width: picture, and nothing wider than the screen. */
+async function phone(t, name) {
+  await t.page.setViewportSize({ width: 390, height: 844 })
+  await t.page.waitForTimeout(250)
+  t.eq(`${name} 390px 가로 넘침 없음`, await t.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true)
+  await t.shot(`phone-${name}`)
+  await t.page.setViewportSize({ width: 1280, height: 900 })
+}
 const won = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}₩${Math.abs(Math.round(n)).toLocaleString('en-US')}`
 
 async function newPlan(t, { ticker, entry, stop, qty, setup = 'VCP 돌파', market }) {
@@ -128,6 +136,8 @@ const JOURNEYS = {
     await t.sees('계획 리스크 표시', s, '리스크 ₩500,000')
     await btn(s, '계획 만들기').click()
     await t.sees('계획 상태', page.locator('.trade-head'), '042700')
+    // 100,000 + 3 × 5,000; a third of 100 shares
+    await t.sees('계획에 3R 안내', page.getByRole('region', { name: '계획' }), '3R 도달 115,000에서 1/3 33주 매도')
 
     await fill(t, '매수', { price: 100000, qty: 50, prefill: 50 })
     await t.sees('보유 50주', page.locator('.trade-head'), '50주')
@@ -136,6 +146,16 @@ const JOURNEYS = {
     await btn(over, '닫기').click()
     await fill(t, '매수', { price: 110000, qty: 30, prefill: 30 })
     await t.sees('이동평균 단가 103,750', page.locator('.trade-head'), '103,750')
+    await btn(page, '+ 매수').click()
+    const more = page.getByRole('dialog')
+    await field(more, '수량').fill('20')
+    t.eq('계획 안쪽이면 수량 경고 없음', await more.getByText('많습니다').count(), 0)
+    await field(more, '수량').fill('50')
+    await t.sees('계획보다 많으면 경고', more, '계획 100주보다 30주 많습니다 (합계 130주, 계획의 130%)')
+    t.eq('경고해도 저장은 가능', await btn(more, '매수 저장').isEnabled(), true)
+    await t.shot('over-plan')
+    await phone(t, 'over-plan')
+    await btn(more, '닫기').click()
     await t.shot('open')
 
     await btn(page, '손절 이동').click()
@@ -147,6 +167,7 @@ const JOURNEYS = {
     await fill(t, '매도', { price: 120000, qty: 80, prefill: 80 })
     // (120000-100000)*50 + (120000-110000)*30 = 1,300,000 = 2.6R of 500,000
     await t.sees('실현손익', page.locator('.trade-head'), '+₩1,300,000')
+    await t.until('청산한 트레이드에는 3R 안내 없음', async () => (await page.getByText('3R 도달').count()) === 0)
     await t.sees('R은 원 손절 기준', page.locator('.trade-head'), '+2.6R')
 
     const review = page.getByRole('region', { name: '복기' })
@@ -460,11 +481,115 @@ const JOURNEYS = {
     await t.sees('수량 125주', out.locator('.big-num'), '125주')
     await t.sees('리스크 금액', out, '₩1,250,000')
     await t.sees('피라미딩 합이 수량과 같음', out, '62 / 38 / 25')
+    // 100,000 + 3 × 10,000; a third of 125
+    await t.sees('3R 안내', out, '3R 도달 130,000에서 1/3 42주 매도')
+    await btn(out, '트레이드로 보내기').click()
+    await t.sees('셋업 없으면 물어봄', out.getByRole('alert'), '셋업을 고르면')
+    await t.shot('setup')
+    await out.getByRole('alert').scrollIntoViewIfNeeded()
+    await phone(t, 'setup')
+    await btn(out, 'EP').click()
+    t.eq('고르면 안내가 사라짐', await out.getByRole('alert').count(), 0)
     await btn(out, '트레이드로 보내기').click()
     await t.sees('저장 안내', out.getByRole('status'), '125주 계획을')
     await t.shot('sent')
     await out.getByRole('link', { name: '계획 보기' }).click()
     await t.sees('트레이드 계획에 같은 수량', page.getByRole('region', { name: '계획' }), '125주')
+    await t.sees('고른 셋업이 저장됨', page.locator('.trade-head'), 'EP')
+    await page.goto(t.url('#/calculator'))
+    await field(input, '심볼').fill('000660')
+    await field(input, '진입가').fill('100000')
+    await field(input, '손절가').fill('90000')
+    await btn(out, '트레이드로 보내기').click()
+    await btn(out, '셋업 없이 보내기').click()
+    await t.sees('셋업 없이도 보낼 수 있음', out.getByRole('status'), '000660 125주 계획을')
+  },
+
+  async split(t) {
+    const { page } = t
+    const s = await newPlan(t, { ticker: '123450', entry: 61000, stop: 59000, qty: 15 })
+    await btn(s, '계획 만들기').click()
+    const head = page.locator('.trade-head')
+    const fills = page.getByRole('region', { name: '체결' })
+    await t.sees('계획 상태', head, '123450')
+    await fill(t, '매수', { price: 61000, qty: 15, when: '2026-12-14T10:00' })
+    await t.sees('보유 15주', head, '15주')
+    await btn(fills, '주식 수 환산').click()
+    const d = page.getByRole('dialog', { name: '123450 주식 수 환산' })
+    await field(d, '비율').fill('2')
+    await d.locator('input[type=date]').fill('2026-12-14')
+    await t.sees('권리락일 전 체결이 없으면 안내', d, '환산할 것이 없습니다')
+    t.eq('환산할 것이 없으면 저장 불가', await btn(d, '환산하기').isDisabled(), true)
+    await d.locator('input[type=date]').fill('2026-12-15')
+    // 15 × 3 = 45 shares, 915,000 / 45 = 20,333; 59,000 / 3 = 19,667
+    await t.sees('미리보기 체결', d, '15주 @ 61,000 → 45주 @ 20,333')
+    await t.sees('미리보기 손절', d, '59,000 → 19,667')
+    await t.shot('preview')
+    await phone(t, 'preview')
+    await btn(d, '환산하기').click()
+    await t.sees('보유 45주', head, '45주')
+    await t.sees('평균 단가', head, '@ 20,333')
+    await t.sees('현재 손절', head, '손절 19,667')
+    await t.sees('손절 시 −1R 그대로', head, '−1.0R')
+    await t.sees('환산 기록', fills, '2026-12-15 기준 1주 → 3주 환산함')
+    await t.sees('3R 안내도 환산', page.getByRole('region', { name: '계획' }), '3R 도달 22,333에서 1/3 15주')
+    await t.shot('done')
+    await btn(fills, '되돌리기').click()
+    await t.sees('되돌리면 15주', head, '15주')
+    await t.sees('되돌린 단가', head, '@ 61,000')
+    t.eq('환산 기록도 사라짐', await fills.getByText('환산함').count(), 0)
+    await btn(fills, '주식 수 환산').click()
+    await field(d, '비율').fill('2')
+    await d.locator('input[type=date]').fill('2026-12-15')
+    await btn(d, '환산하기').click()
+    await fill(t, '매도', { price: 21000, qty: 45, prefill: 45 })
+    // 21,000 × 45 − 915,000
+    await t.sees('새 주식 수로 매도', head, '+₩30,000')
+  },
+
+  async account(t) {
+    const { page } = t
+    await page.goto(t.url('#/settings'))
+    const card = page.getByRole('region', { name: '계좌 규모 기록' })
+    const kr = card.getByRole('group', { name: 'KR 계좌 규모' })
+    const add = async (date, size) => {
+      await kr.locator('input[type=date]').fill(date)
+      await field(kr, 'KR 계좌 규모').fill(size)
+      await btn(kr, 'KR 기록 추가').click()
+    }
+    await add('2026-10-01', '30,000,000')
+    await t.sees('첫 기록', kr, '처음부터 (2026-10-01)')
+    await add('2026-12-15', '10,000,000')
+    await t.sees('출금 뒤 기록', kr, '2026-12-15부터')
+    await t.shot('card')
+    await card.scrollIntoViewIfNeeded()
+    await phone(t, 'card')
+    for (const [ticker, when] of [['111111', '2026-12-14'], ['222222', '2026-12-15']]) {
+      const s = await newPlan(t, { ticker, entry: 10000, stop: 9500, qty: 100 })
+      await btn(s, '계획 만들기').click()
+      await t.sees(`${ticker} 계획`, page.locator('.trade-head'), ticker)
+      await fill(t, '매수', { price: 10000, qty: 100, when: `${when}T10:00` })
+      await t.sees(`${ticker} 보유`, page.locator('.trade-head'), '100주')
+      await fill(t, '매도', { price: 7000, qty: 100, when: `${when}T11:00` })
+      await t.sees(`${ticker} 손익`, page.locator('.trade-head'), '−₩300,000')
+    }
+    await page.goto(t.url('#/calendar'))
+    await btn(page, '%').click()
+    // The same −300,000: 1% of 30,000,000 before the withdrawal, 3% of 10,000,000 after it.
+    await t.until('출금 전 손익은 그때 계좌로 −1%', () => page.getByRole('button', { name: /^12\/14 −1\.0%/ }).isVisible())
+    await t.until('출금 후 손익은 −3%', () => page.getByRole('button', { name: /^12\/15 −3\.0%/ }).isVisible())
+    await t.shot('calendar')
+    await page.goto(t.url('#/calculator'))
+    const input = page.getByRole('region', { name: '입력' })
+    await t.until('계산기는 지금 규모', async () => (await field(input, '계좌 규모').inputValue()) === '10,000,000')
+    await field(input, '계좌 규모').fill('12000000')
+    await field(input, '진입가').click()
+    await page.goto(t.url('#/settings'))
+    await t.sees('계산기에서 바꾸면 오늘 날짜로 남음', kr, '2026-12-16부터₩12,000,000')
+    await btn(kr, 'KR 2026-12-16 기록 삭제').click()
+    await t.until('지운 기록이 사라짐', async () => (await kr.getByText('2026-12-16부터').count()) === 0)
+    await page.goto(t.url('#/calculator'))
+    await t.until('기록을 지우면 계산기도 돌아감', async () => (await field(input, '계좌 규모').inputValue()) === '10,000,000')
   },
 
   async calendar(t) {

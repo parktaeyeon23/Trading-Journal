@@ -22,6 +22,7 @@ import {
   type ResultFilter,
   type Val,
 } from '../../core/analysis'
+import { combinedPoints, type AccountPoint } from '../../core/account'
 import { ruleGaps } from '../../core/buyChecks'
 import { addDays } from '../../core/calendar'
 import { amountText, breakdownTitle, resultHeadline, sides, sidesTitle, type StripRow } from '../../core/story'
@@ -146,7 +147,7 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
   const tick: Fmt = unit === 'R' ? (v) => (Number.isInteger(v) ? formatR(v, 0) : formatR(v, 1)) : (v) => formatCompact(v, currency)
   const storyUnit = unit === 'R' ? 'R' : currency
   const fmtMoney: Fmt = (v) => formatMoney(v, currency)
-  const account = market === 'KR' ? base.accountKR : market === 'US' ? base.accountUS : krwAccount(base)
+  const accounts = useMemo(() => (market === 'ALL' ? krwAccounts(base) : base.accounts[market]), [base, market])
 
   const view = useMemo(() => {
     const mistakeIds = new Set(base.tags.filter((t) => t.family === 'mistake').map((t) => t.id))
@@ -167,7 +168,7 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
     if (tab === 'hold') rows = [...rows].sort((a, b) => HOLD_BUCKETS.findIndex((x) => x.key === a.key) - HOLD_BUCKETS.findIndex((x) => x.key === b.key))
     return {
       mR: metrics(shown, valR),
-      mMoney: metrics(shown, moneyVal, account),
+      mMoney: metrics(shown, moneyVal, accounts),
       discipline: disciplineScore(shown),
       rows,
       sides: sides(shown.map(val).filter((v): v is number => v !== null)),
@@ -180,7 +181,7 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
       plan: planDeviation(shown),
       exits: exitEfficiency(shown),
     }
-  }, [shown, tab, val, moneyVal, account, base.tags, base.ruleMeta])
+  }, [shown, tab, val, moneyVal, accounts, base.tags, base.ruleMeta])
 
   const ruleText = useMemo(() => new Map(base.rules.map((r) => [r.id, r.text])), [base.rules])
   const tagName = useMemo(() => new Map(base.tags.map((t) => [t.id, t.name])), [base.tags])
@@ -655,9 +656,8 @@ function DashboardBody({ base, param }: { base: AnalysisBase; param: string | nu
 }
 
 /** Both accounts in KRW (US at the latest known rate), for drawdown % across markets. */
-function krwAccount(base: AnalysisBase): number | null {
+function krwAccounts(base: AnalysisBase): AccountPoint[] {
   const dates = Object.keys(base.usdkrw).sort()
   const rate = dates.length ? base.usdkrw[dates[dates.length - 1]] : null
-  if (!base.accountKR && !base.accountUS) return null
-  return (base.accountKR ?? 0) + (base.accountUS && rate ? base.accountUS * rate : 0)
+  return combinedPoints(base.accounts.KR, base.accounts.US, rate)
 }

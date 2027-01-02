@@ -2832,6 +2832,7 @@ input[type="checkbox"] {
   border-color: var(--brand);
 }
 .affix {
+  white-space: nowrap;
   color: var(--text-secondary);
   font-family: var(--font-mono);
 }

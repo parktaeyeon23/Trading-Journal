@@ -21,7 +21,7 @@ import {
 } from '../../src/core/calendar'
 
 const fill = (id: string, ts: string, side: 'buy' | 'sell', price: number, qty: number) => ({ id, ts, side, price, qty })
-const ctx: UnitContext = { usdkrw: { '2026-10-05': 1400, '2026-10-06': 1410 }, accountKR: 100_000_000, accountUS: 50_000 }
+const ctx: UnitContext = { usdkrw: { '2026-10-05': 1400, '2026-10-06': 1410 }, accounts: { KR: [{ date: '2026-10-01', size: 100_000_000 }], US: [{ date: '2026-10-01', size: 50_000 }] } }
 
 describe('tradeDate', () => {
   it('uses each market’s own calendar day', () => {
@@ -111,7 +111,7 @@ describe('units', () => {
     expect(eventValue(us, 'R', ctx)).toBe(1)
     expect(eventValue(us, 'PCT', ctx)).toBeCloseTo(0.2, 12)
     expect(eventValue(kr, 'PCT', ctx)).toBeCloseTo(0.141, 12)
-    expect(eventValue(kr, 'PCT', { ...ctx, accountKR: null })).toBeNull()
+    expect(eventValue(kr, 'PCT', { ...ctx, accounts: { ...ctx.accounts, KR: [] } })).toBeNull()
   })
 })
 

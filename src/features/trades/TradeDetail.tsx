@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { readBuyCheck } from '../../core/buyChecks'
 import { formatMoney, formatPct, formatPrice } from '../../core/format'
 import { entrySide } from '../../core/pnl'
+import { firstTarget, TARGET_R, targetTaken } from '../../core/target'
 import { Chartbook } from '../chartbook/Chartbook'
 import { useData } from '../../data/dataStore'
 import { loadTrade, TRADE_ENTITIES } from '../../data/trades'
@@ -18,9 +19,11 @@ import { FillSheet } from './FillSheet'
 import { FillTimeSheet } from './FillTimeSheet'
 import { PlanSheet } from './PlanSheet'
 import { ReviewForm } from './ReviewForm'
+import { SplitNote } from './SplitNote'
+import { SplitSheet } from './SplitSheet'
 import { StopSheet } from './StopSheet'
 
-type Open = null | { kind: 'plan' } | { kind: 'fill'; side: 'buy' | 'sell'; fill?: Fill } | { kind: 'stop'; move?: StopChange } | { kind: 'times' } | { kind: 'delete' }
+type Open = null | { kind: 'plan' } | { kind: 'fill'; side: 'buy' | 'sell'; fill?: Fill } | { kind: 'stop'; move?: StopChange } | { kind: 'times' } | { kind: 'split' } | { kind: 'delete' }
 
 export function TradeDetail({ id }: { id: string }) {
   const trade = useRepoQuery((r) => loadTrade(r, id), [id], { on: TRADE_ENTITIES })
@@ -45,6 +48,9 @@ export function TradeDetail({ id }: { id: string }) {
   const outSide = inSide === 'buy' ? 'sell' : 'buy'
   const close = () => setOpen(null)
   const buyCheck = readBuyCheck(trade.plan?.pre_condition)
+  // Planned size until the first fill, then what was actually bought.
+  const target = closed ? null : firstTarget({ direction: p.direction, entry: s.firstEntry ?? trade.plan?.plan_entry, stop: p.original_stop, qty: s.pnl.entryQty || trade.plan?.plan_qty })
+  const targetDone = !!target && targetTaken(p.direction, trade.fills, target.price)
   const hasStages = trade.fills.some((f) => f.pyramid_stage)
 
   return (
@@ -126,6 +132,20 @@ export function TradeDetail({ id }: { id: string }) {
                   <Tile label="계획 수량" value={trade.plan.plan_qty ? `${trade.plan.plan_qty.toLocaleString()}주` : '—'} />
                   <Tile label="RPT · 1R" value={`${trade.plan.rpt_pct ? formatPct(trade.plan.rpt_pct) : '—'} · ${s.oneR ? formatMoney(s.oneR, currency, false) : '—'}`} />
                 </dl>
+                {target && (
+                  <p className="help">
+                    {targetDone ? (
+                      <>
+                        {TARGET_R}R 익절 완료 · 목표가 <b className="num">{formatPrice(target.price, currency)}</b>
+                      </>
+                    ) : (
+                      <>
+                        {TARGET_R}R 도달 <b className="num">{formatPrice(target.price, currency)}</b>에서 1/3 <b className="num">{(s.pnl.openQty ? Math.min(target.qty, s.pnl.openQty) : target.qty).toLocaleString()}주</b>{' '}
+                        {outSide === 'buy' ? '매수' : '매도'}
+                      </>
+                    )}
+                  </p>
+                )}
                 {trade.plan.target_rule && <p className="help">목표·익절: {trade.plan.target_rule}</p>}
                 {buyCheck && <BuyCheckSummary check={buyCheck} />}
               </>
@@ -202,6 +222,7 @@ export function TradeDetail({ id }: { id: string }) {
                 </span>
               )}
             </div>
+            {trade.fills.length > 0 && <SplitNote trade={trade} onConvert={() => setOpen({ kind: 'split' })} />}
             {configured && trade.fills.length > 0 && (
               <div className="row wrap">
                 <span className="help" style={{ margin: 0 }}>
@@ -272,6 +293,7 @@ export function TradeDetail({ id }: { id: string }) {
       {open?.kind === 'delete' && <DeleteSheet trades={[trade]} onClose={close} onDeleted={() => navigate('trades')} />}
       {open?.kind === 'plan' && <PlanSheet trade={trade} onClose={close} />}
       {open?.kind === 'fill' && <FillSheet key={open.fill?.id ?? open.side} trade={trade} side={open.side} fill={open.fill} onClose={close} />}
+      {open?.kind === 'split' && <SplitSheet trade={trade} onClose={close} />}
       {open?.kind === 'times' && <FillTimeSheet trade={trade} onClose={close} onEdit={(fill) => setOpen({ kind: 'fill', side: fill.side, fill })} />}
       {open?.kind === 'stop' && <StopSheet key={open.move?.id ?? 'new'} trade={trade} move={open.move} onClose={close} />}
     </>

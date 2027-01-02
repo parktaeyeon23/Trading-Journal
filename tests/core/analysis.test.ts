@@ -66,11 +66,24 @@ describe('metrics', () => {
     expect(m.maxDrawdownPct).toBeNull()
   })
   it('matches in money, with drawdown as % of account + peak', () => {
-    const m = metrics(T, valNative, 1000)
+    const m = metrics(T, valNative, [{ date: '2026-09-01', size: 1000 }])
     expect(m.total).toBe(250)
     expect(m.expectancy).toBeCloseTo(250 / 6, 12)
     expect(m.maxDrawdown).toBe(-200) // 200 → 100 → 0
     expect(m.maxDrawdownPct).toBeCloseTo((-200 / 1200) * 100, 12)
+  })
+  it('measures drawdown against the account at its peak, not the size after a withdrawal', () => {
+    // 1,000 until the withdrawal on 10/05, 300 after. The peak (+200 on 10/01) was made on 1,000.
+    expect(metrics(T, valNative, [{ date: '2026-09-01', size: 1000 }, { date: '2026-10-05', size: 300 }]).maxDrawdownPct).toBeCloseTo((-200 / 1200) * 100, 12)
+    // Size entered on 10/01 already holds what was made before that day (nothing), and only that day's +200 is added.
+    expect(metrics(T, valNative, [{ date: '2026-08-01', size: 500 }, { date: '2026-10-01', size: 800 }]).maxDrawdownPct).toBeCloseTo((-200 / 1000) * 100, 12)
+    // Entered only later: taken as the starting capital.
+    expect(metrics(T, valNative, [{ date: '2026-12-01', size: 1000 }]).maxDrawdownPct).toBeCloseTo((-200 / 1200) * 100, 12)
+  })
+  it('measures an opening loss against the account it started with', () => {
+    const rows = [mk({ id: 'x', exitDate: '2026-10-01', net: -100 }), mk({ id: 'y', exitDate: '2026-10-02', net: 50 })]
+    expect(metrics(rows, valNative, [{ date: '2026-09-01', size: 1000 }]).maxDrawdownPct).toBeCloseTo(-10, 12)
+    expect(metrics(rows.slice(1), valNative, [{ date: '2026-09-01', size: 1000 }]).maxDrawdownPct).toBe(0)
   })
   it('is empty-safe', () => {
     expect(metrics([], valR)).toMatchObject({ count: 0, winRate: null, expectancy: null, payoff: null, profitFactor: null, maxDrawdown: 0 })

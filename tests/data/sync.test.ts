@@ -168,13 +168,16 @@ describe('sync with the Apps Script backend', () => {
     const p = await repo.put('Positions', { ticker: 'CRDO', market: 'US', direction: 'long', status: 'open' })
     let release!: () => void
     const gate = new Promise<void>((r) => (release = r))
+    let sent!: () => void
+    const inFlight = new Promise<void>((r) => (sent = r))
     const realBatch = (engine as any).adapter.batch.bind((engine as any).adapter)
     ;(engine as any).adapter.batch = async (ops: any) => {
+      sent()
       await gate
       return realBatch(ops)
     }
     const running = engine.syncNow()
-    await tick()
+    await inFlight
     await repo.put('Positions', { id: p.id, status: 'done' })
     release()
     await running
